@@ -213,11 +213,12 @@ function calendarGrid() {  // 12 months x 31 days, each day colored by its top t
     const days = new Date(ms.getFullYear(), ms.getMonth() + 1, 0).getDate();
     html += `<span class="cal-m">${MONTHS[ms.getMonth()]}</span>`;
     for (let day = 1; day <= 31; day++) {
+      const w = `--w:${m * 2 + day}`;  // a diagonal wave for the entrance
       if (day > days) { html += `<i class="none"></i>`; continue; }
       const k = dayKey(new Date(ms.getFullYear(), ms.getMonth(), day)), v = D.daily[k], n = sum(v);
-      if (!n) { html += "<i></i>"; continue; }
+      if (!n) { html += `<i style="${w}"></i>`; continue; }
       const topTool = Object.entries(v).sort((a, b) => b[1] - a[1])[0][0];
-      html += `<i style="background:${color(topTool)};opacity:${(.45 + .55 * Math.sqrt(n / max)).toFixed(2)}" title="${niceDate(k)}: ${n}"></i>`;
+      html += `<i style="${w};background:${color(topTool)};--o:${(.45 + .55 * Math.sqrt(n / max)).toFixed(2)}" title="${niceDate(k)}: ${n}"></i>`;
     }
   }
   return `<div class="cal">${html}</div>`;
@@ -426,7 +427,7 @@ function storyCards() {
   const cards = [], tools = D.tools, top = tools[0];
   const d = s => `style="--d:${s}s"`;
 
-  cards.push({ fluid: TIERS[TIER][1], cls: "intro", html: () => `
+  cards.push({ fluid: TIERS[TIER][1], cls: "intro", mq: `AI Recap ${D.label}`, html: () => `
     <div class="arc">${arcHTML()}</div>
     <div class="intro-copy">
       <p class="s-kick a">${isYear ? "Your year with AI" : "Your AI recap"}</p>
@@ -435,13 +436,13 @@ function storyCards() {
       <p class="s-hint a" ${d(.6)}>Tap a logo to open it<br>Scroll to start ↓</p>
     </div>` });
 
-  if (tot.prompts) cards.push({ fluid: PAL.base, html: () => `
+  if (tot.prompts) cards.push({ fluid: PAL.base, mq: `${full(tot.prompts)} prompts`, html: () => `
     <p class="s-kick a">${isYear ? `In ${esc(D.label)}` : `Over the ${esc(period)}`} you sent</p>
     <p class="s-big a" style="${fitBig(full(tot.prompts))};--d:.1s"><span data-count="${tot.prompts}" data-fmt="full">${full(tot.prompts)}</span></p>
     <h2 class="s-h a" ${d(.2)}>prompts to your AI tools.</h2>
     <p class="s-p a" ${d(.35)}>About <b>${full(perDay)} a day</b> whenever you showed up, across <b>${plural(tot.sessions, "session")}</b>.</p>` });
 
-  if (tot.hours >= 1) cards.push({ flat: "#d8cbff", html: () => `
+  if (tot.hours >= 1) cards.push({ flat: "#d8cbff", mq: `${fmtFns.hours(tot.hours)} hours`, html: () => `
     <p class="s-kick a">Time spent pairing with AI</p>
     <button class="linkish s-big a" data-sheet="time" aria-label="See your time in detail" style="--fs:30cqw;--d:.1s"><span data-count="${tot.hours}" data-fmt="hours">${fmtFns.hours(tot.hours)}</span><small>hrs</small></button>
     <p class="s-p a" ${d(.25)}>That's <b>${(tot.hours / 8).toFixed(1).replace(/\.0$/, "")} full workdays</b> of back-and-forth. Only stretches where you or an agent were busy count.</p>
@@ -449,28 +450,28 @@ function storyCards() {
       <p class="s-p"><b>${esc(D.longest_session.title || D.longest_session.project || "Untitled")}</b> in ${esc(toolName(D.longest_session.tool))}: ${D.longest_session.hours.toFixed(1)} hours on ${niceDate(D.longest_session.date)}.</p></div>` : ""}
     <button class="s-link a" data-sheet="time" style="--d:.5s">See your time in detail →</button>` });
 
-  cards.push({ fluid: TIERS[TIER][1], html: () => `
+  cards.push({ fluid: TIERS[TIER][1], mq: TIERS[TIER][0], html: () => `
     <p class="s-kick a">Your intensity</p>
     <h2 class="s-h a" style="margin-top:0;--d:.1s">You went <span class="hl">${TIERS[TIER][0]}</span>.</h2>
     <div class="tiers a" ${d(.25)}>${TIERS.map(([name, pal], i) => `<div class="tier ${i === TIER ? "me" : ""}" style="--g:${cssFluid(pal)}">${i === TIER ? "<em>You</em>" : ""}<span>${name}</span></div>`).join("")}</div>
     <p class="s-p a" ${d(.4)}><b>${full(perDay)}</b> ${tot.prompts ? "prompts" : "sessions"}${tot.hours ? ` and <b>${(tot.hours / Math.max(1, tot.active_days)).toFixed(1)}</b> active hours` : ""} on an average active day. The gradients in this recap move at your tier's pace.</p>
     <p class="s-note a" ${d(.5)}>Base: under 8 a day · Push: 8 to 20 · All-Out: 20+</p>` });
 
-  if (tools.length > 1) cards.push({ flat: "#c9e4ff", html: () => `
+  if (tools.length > 1) cards.push({ flat: "#c9e4ff", mq: tools.map(t => t.name), html: () => `
     <p class="s-kick a">Your AI lineup</p>
     <h2 class="s-h a" style="margin-top:0;--d:.1s">${tools.length} tools in rotation.</h2>
     <ol class="rank">${tools.slice(0, 7).map((t, i) => `<li class="a" ${d(.2 + i * .06)}><button class="rank-btn" data-tool="${t.key}" aria-label="${esc(t.name)} details">
       <span class="n">${i + 1}</span>${sTile(t, "sm")}<span class="nm">${esc(t.name)}</span><span class="v">${Math.round(activity(t) / allActivity * 100)}%</span></button></li>`).join("")}</ol>
     <p class="s-note a" ${d(.6)}>Tap a tool for its details.</p>` });
 
-  cards.push({ fluid: toolPal(top.color), cls: "center", html: () => `
+  cards.push({ fluid: toolPal(top.color), cls: "center", mq: top.name, html: () => `
     <p class="s-kick a">Your #1 AI tool</p>
     <button class="tile-btn a" data-tool="${top.key}" aria-label="${esc(top.name)} details" ${d(.1)}>${sTile(top, "xl")}</button>
     <h2 class="s-h a" style="font-size:12cqw;--d:.2s">${esc(top.name)}</h2>
     <p class="s-p a" ${d(.3)}>${top.sessions_only ? `<b>${plural(top.sessions, "session")}</b>` : `<b>${full(top.prompts)}</b> prompts · <b>${full(top.sessions)}</b> sessions`}${top.hours >= 1 ? ` · <b>${fmtFns.hours(top.hours)}</b> hours` : ""}</p>
     ${top.top_model || top.top_project ? `<p class="s-p a" style="margin-top:1.2cqh;--d:.4s">${top.top_model ? `Mostly <b>${esc(prettyModel(top.top_model))}</b>` : ""}${top.top_model && top.top_project ? ", on " : top.top_project ? "Mostly on " : ""}${top.top_project ? `<b>${esc(top.top_project)}</b>` : ""}.</p>` : ""}` });
 
-  cards.push({ flat: "#fff3d6", html: () => `
+  cards.push({ flat: "#fff3d6", mq: `${tot.active_days} days`, html: () => `
     <p class="s-kick a">Your year, day by day</p>
     <h2 class="s-h a" style="margin-top:0;--d:.1s">You showed up on ${plural(tot.active_days, "day")}.</h2>
     <div class="s-box a" ${d(.25)}>${calendarGrid()}</div>
@@ -479,30 +480,30 @@ function storyCards() {
 
   if (sum(sumHours)) {
     const max = Math.max(...sumHours), night = [22, 23, 0, 1, 2, 3].reduce((a, h) => a + sumHours[h], 0) / sum(sumHours);
-    cards.push({ flat: "#ffe14d", html: () => `
+    cards.push({ flat: "#ffe14d", mq: hourLabel(peakHour), html: () => `
       <p class="s-kick a">Your peak hour</p>
       <p class="s-big a" style="--fs:34cqw;--d:.1s">${peakHour % 12 || 12}<small>${peakHour < 12 ? "AM" : "PM"}</small></p>
-      <div class="hbars a" ${d(.2)}>${sumHours.map((v, i) => `<button data-hour="${i}" class="${i === peakHour ? "pk sel" : ""}" style="height:${Math.max(3, v / max * 100)}%" aria-label="${hourLabel(i)}: ${full(v)} prompts"></button>`).join("")}</div>
+      <div class="hbars a" ${d(.2)}>${sumHours.map((v, i) => `<button data-hour="${i}" class="${i === peakHour ? "pk sel" : ""}" style="height:${Math.max(3, v / max * 100)}%;--i:${i}" aria-label="${hourLabel(i)}: ${full(v)} prompts"></button>`).join("")}</div>
       <div class="hlabels a" ${d(.2)}><span>12a</span><span>6a</span><span>12p</span><span>6p</span><span>12a</span></div>
       <p class="s-note a hour-cap" ${d(.3)}>${hourCaption(peakHour)}</p>
       <p class="s-p a" ${d(.35)}>${night > .25 ? `<b>${Math.round(night * 100)}%</b> of your activity came after 10 PM.` : peakHour < 12 ? "You do your best work before lunch." : peakHour < 18 ? "Afternoons are when you hit your stride." : "Evenings are when things click."} <b>${DAYS[peakDay]}</b> was your busiest day of the week.</p>
       <button class="s-link a" data-sheet="time" style="--d:.45s">See your time in detail →</button>` });
   }
 
-  if (D.streak.longest > 1) cards.push({ fluid: PAL.candy, html: () => `
+  if (D.streak.longest > 1) cards.push({ fluid: PAL.candy, mq: `${D.streak.longest} days in a row`, html: () => `
     <p class="s-kick a">Longest streak</p>
     <p class="s-big a" style="--fs:44cqw;--d:.1s"><span data-count="${D.streak.longest}" data-fmt="full">${D.streak.longest}</span></p>
     <h2 class="s-h a" ${d(.2)}>days in a row.</h2>
     <p class="s-p a" ${d(.35)}>${niceDate(D.streak.start)} to ${niceDate(D.streak.end)}, without missing a day.${D.streak.current > 1 ? ` You're on a <b>${D.streak.current}-day streak</b> right now.` : ""}</p>` });
 
-  if (tot.tokens) cards.push({ fluid: PAL.sun, html: () => `
+  if (tot.tokens) cards.push({ fluid: PAL.sun, mq: `${compact(tot.tokens)} tokens`, html: () => `
     <p class="s-kick a">Tokens processed</p>
     <p class="s-big a" style="--fs:24cqw;--d:.1s"><span data-count="${tot.tokens}" data-fmt="compact">${compact(tot.tokens)}</span></p>
     <p class="s-p a" style="margin-top:1.4cqh;--d:.2s">About <b>${compact(tot.tokens / 780000)}×</b> the length of <i>War and Peace</i>. Here's which models read it:</p>
     ${tokHTML(tokenRows(5), true)}
     ${tot.cost >= 1 ? `<p class="s-note a" ${d(.6)}>At API prices, Claude Code alone would have cost $${full(tot.cost)}.</p>` : ""}` });
 
-  if (D.models.length) cards.push({ flat: "#ffa8c8", html: () => `
+  if (D.models.length) cards.push({ flat: "#ffa8c8", mq: D.models.slice(0, 5).map(m => prettyModel(m.name)), html: () => `
     <p class="s-kick a">Your top models</p>
     <ol class="rank">${D.models.slice(0, 6).map((m, i) => `<li class="a" ${d(.1 + i * .07)}><span class="n">${i + 1}</span><i class="dotc" style="--c:${color(m.tool)}"></i><span class="nm">${esc(prettyModel(m.name))}<em>${esc(toolName(m.tool))}</em></span><span class="v">${compact(m.count)}</span></li>`).join("")}</ol>
     <p class="s-note a" ${d(.55)}>Ranked by how many of your prompts each one answered.</p>` });
@@ -510,7 +511,7 @@ function storyCards() {
   {
     const order = ["edit", "read", "shell", "search", "web", "mcp", "agents", "plan"];
     const acts = order.filter(k => tot.actions[k]).slice(0, tot.lines ? 5 : 6);
-    if (acts.length || tot.lines) cards.push({ flat: "#c8f36a", html: () => `
+    if (acts.length || tot.lines) cards.push({ flat: "#c8f36a", mq: `${compact(sum(tot.actions))} actions`, html: () => `
       <p class="s-kick a">What your agents did</p>
       <h2 class="s-h a" style="margin-top:0;--d:.1s">${compact(sum(tot.actions))} actions, zero complaints.</h2>
       <div class="s-grid">
@@ -520,17 +521,17 @@ function storyCards() {
       ${D.commands.length ? `<p class="s-p a" ${d(.55)}>Go-to command: <b class="mono">${esc(D.commands[0][0])}</b>, run ${full(D.commands[0][1])} times.</p>` : ""}` });
   }
 
-  if (D.projects.length) cards.push({ flat: "#b9f2dc", html: () => `
+  if (D.projects.length) cards.push({ flat: "#b9f2dc", mq: D.projects.slice(0, 5).map(p => p.name), html: () => `
     <p class="s-kick a">Where the work went</p>
     <ol class="rank">${D.projects.slice(0, 5).map((p, i) => `<li class="a" ${d(.1 + i * .07)}><span class="n">${i + 1}</span><i></i><span class="nm">${esc(p.name)}</span><span class="v">${plural(p.sessions, "session")}</span></li>`).join("")}</ol>` });
 
   if (D.words.length > 5) {
     const words = D.words.slice(0, 20), max = words[0][1], min = words[words.length - 1][1], tk = D.talk;
     const shuffled = words.slice().sort((a, b) => a[0].localeCompare(b[0]));
-    cards.push({ flat: "#ffd3b0", html: () => `
+    cards.push({ flat: "#ffd3b0", mq: words.slice(0, 6).map(w => w[0]), html: () => `
       <p class="s-kick a">In your own words</p>
       <h2 class="s-h a" style="margin-top:0;--d:.1s">You said “${esc(words[0][0])}” ${full(words[0][1])} times.</h2>
-      <div class="s-cloud a" ${d(.25)}>${shuffled.map(([w, n]) => { const t = (n - min) / Math.max(1, max - min); return `<span style="font-size:${(3.6 + t * 6.4).toFixed(1)}cqw;opacity:${(.5 + t * .5).toFixed(2)}">${esc(w)}</span>`; }).join("")}</div>
+      <div class="s-cloud">${shuffled.map(([w, n], i) => { const t = (n - min) / Math.max(1, max - min); return `<span class="a" style="font-size:${(3.6 + t * 6.4).toFixed(1)}cqw;--o:${(.5 + t * .5).toFixed(2)};--d:${(.2 + i * .03).toFixed(2)}s">${esc(w)}</span>`; }).join("")}</div>
       <div class="s-grid three">
         ${tk.avg_chars ? `<div class="s-box a" ${d(.4)}><b>${full(tk.avg_chars)}</b><span>Characters in a typical prompt</span></div>` : ""}
         ${tk.please ? `<div class="s-box a" ${d(.45)}><b>${full(tk.please)}</b><span>Times you said please</span></div>` : ""}
@@ -538,38 +539,50 @@ function storyCards() {
       </div>` });
   }
 
-  if (D.devices.length) cards.push({ flat: "#e3d8ff", html: () => `
+  if (D.devices.length) cards.push({ flat: "#e3d8ff", mq: D.devices.map(dv => dv.name), html: () => `
     <p class="s-kick a">Across your devices</p>
     <h2 class="s-h a" style="margin-top:0;--d:.1s">${D.devices.length} computers, one recap.</h2>
     <ol class="rank">${D.devices.map((dv, i) => `<li class="a" ${d(.2 + i * .08)}><span class="n">${i + 1}</span><i></i><span class="nm">${esc(dv.name)}<em>${dv.tools.map(toolName).map(esc).join(", ")}</em></span><span class="v">${compact(dv.prompts)}</span></li>`).join("")}</ol>` });
 
   let art = null;
-  cards.push({ flat: "#ffffff", cls: "paper", html: () => `
-    <canvas class="px" width="${72 * 6}" height="${128 * 6}" role="img" aria-label="Pixel art made from your year"></canvas>
+  cards.push({ flat: "#ffffff", cls: "paper", bleed: true, html: () => `
     <div class="px-cap a" ${d(.6)}>
       <p class="s-kick">Your year in pixels</p>
       <p class="s-p">Each stroke is one of your tools, sized by how much you used it. Nobody else gets this exact picture.</p>
       <div class="px-legend">${tools.slice(0, 6).map(t => `<span><i style="--c:${t.color}"></i>${esc(t.name)}</span>`).join("")}</div>
       <button class="story-btn sm" data-act="poster">Save art</button>
     </div>`,
-    after: el => { art = pixelArt(el.querySelector(".px"), 72, 128, [.22, .52]); art.reveal(); } });
+    after: el => {  // the art fills the whole section, at the section's own shape
+      if (!art) {
+        const sec = el.closest(".slide"), cv = sec.querySelector(".px-full"), aspect = sec.clientWidth / sec.clientHeight;
+        const H = aspect < 1 ? 128 : 90, W = Math.round(H * aspect);
+        cv.width = W * 6; cv.height = H * 6;
+        art = pixelArt(cv, W, H, [.14, .56]);
+      }
+      art.reveal();
+    } });
 
-  cards.push({ fluid: PAL.allout, cls: "center", html: () => `
+  cards.push({ fluid: PAL.allout, cls: "center", mq: D.archetype.title, html: () => `
     <p class="s-kick a">Your AI coding personality</p>
     <h1 class="s-title a" style="font-size:13cqw;--d:.1s">${esc(D.archetype.title)}</h1>
     <p class="s-p a" ${d(.3)}>${esc(D.archetype.blurb)}</p>
     ${D.archetype.traits.length ? `<div class="s-chips a" ${d(.45)}>${D.archetype.traits.map(t => `<span class="s-chip">also ${esc(t.replace(/^The /, "the "))}</span>`).join("")}</div>` : ""}` });
 
-  cards.push({ flat: "#a7e5ee", cls: "sumcard", html: () => `
+  cards.push({ flat: "#a7e5ee", cls: "sumcard", mq: ["Save", "Share", "AI Recap"], html: () => `
     <div class="a">${summaryHTML("storySummary")}</div>
     <div class="story-actions a" ${d(.3)}><button class="story-btn" data-act="poster">Save poster</button><button class="story-btn ghost" data-act="top">Back to top</button></div>
     <p class="s-note a" style="text-align:center;--d:.4s">The poster adds tokens by model and your top tools.</p>`,
-    after: el => pixelArt(el.querySelector(".sum-art canvas"), 128, 72).draw(1) });
+    after: el => { if (!el.dataset.drawn) { el.dataset.drawn = 1; pixelArt(el.querySelector(".sum-art canvas"), 128, 72).draw(1); } } });
 
   return cards;
 }
 
 /* ---------- the page: every card is a full-screen section you scroll through ---------- */
+// Giant outlined words that drift past in the side areas of wide screens (hidden behind the column)
+const decoHTML = words => {
+  const run = esc([].concat(words).join(" ✦ ") + " ✦ ").repeat(4);
+  return `<div class="deco" aria-hidden="true">${[0, 1, 2].map(k => `<div class="mq mq-${k}"><div class="mq-track"><span>${run}</span><span>${run}</span></div></div>`).join("")}</div>`;
+};
 const Story = (() => {
   const cards = storyCards();
   const root = document.createElement("main");
@@ -582,6 +595,7 @@ const Story = (() => {
     <div class="story-scroll" tabindex="-1">${cards.map((c, i) => `
       <section class="slide ${c.flat ? "flat" : "fluid"}" data-i="${i}" aria-label="Card ${i + 1} of ${cards.length}"
         style="${c.flat ? `--flat:${c.flat}` : `--fluidcss:${cssFluid(c.fluid)}`}">
+        ${c.bleed ? `<canvas class="px-full" role="img" aria-label="Pixel art made from your year"></canvas>` : c.mq ? decoHTML(c.mq) : ""}
         <div class="story-frame"><div class="scard ${c.cls || ""}">${c.html()}</div></div>
       </section>`).join("")}</div>
     <nav class="story-bars" aria-label="Cards">${cards.map((_, i) => `<button data-go="${i}" aria-label="Go to card ${i + 1}"><b></b></button>`).join("")}</nav>
@@ -599,16 +613,20 @@ const Story = (() => {
   const [prevBtn, nextBtn] = root.querySelectorAll(".story-step");
   const fl = fluid(bg, .35);
   if (!fl) root.classList.add("nofx");
-  let idx = -1, sheetFor = null, last = 0;
+  let idx = -1, target = 0, sheetFor = null, last = 0;
 
-  const seen = new Set();
-  function enter(i) {  // the first time a card is on screen, play its entrance
-    if (seen.has(i)) return;
-    seen.add(i);
+  const live = new Set();
+  function enter(i) {  // a card starts arriving: play its entrance (again, if it's been away)
+    if (live.has(i)) return;
+    live.add(i);
     const el = secs[i].querySelector(".scard");
     el.classList.add("on");
     el.querySelectorAll("[data-count]").forEach(countUp);
     cards[i].after?.(el);
+  }
+  function leave(i) {  // fully off screen: reset so the entrance replays next time
+    if (!live.delete(i)) return;
+    secs[i].querySelector(".scard").classList.remove("on");
   }
   function setCurrent(i) {
     if (i === idx) return;
@@ -622,19 +640,73 @@ const Story = (() => {
     nextBtn.disabled = i === cards.length - 1;
     history.replaceState(null, "", i ? `#${i}` : location.pathname + location.search);
   }
-  const go = i => secs[Math.max(0, Math.min(cards.length - 1, i))].scrollIntoView({ behavior: reduce ? "auto" : "smooth" });
+  // Glide to a card with an eased animation. `target` runs ahead of what's on screen, so quick
+  // presses chain (down, down, down = three cards). Native snapping is off while a glide runs.
+  let glideRaf = 0;
+  const ease = p => p < .5 ? 4 * p * p * p : 1 - Math.pow(-2 * p + 2, 3) / 2;
+  function go(i) {
+    target = Math.max(0, Math.min(cards.length - 1, i));
+    const from = scroller.scrollTop, to = secs[target].offsetTop;
+    cancelAnimationFrame(glideRaf);
+    if (reduce || Math.abs(to - from) < 2) { scroller.scrollTop = to; glideRaf = 0; scroller.style.scrollSnapType = ""; return; }
+    scroller.style.scrollSnapType = "none";
+    const t0 = performance.now(), dur = Math.min(1000, 520 + Math.abs(to - from) / innerHeight * 90);
+    const step = now => {
+      const p = Math.min(1, (now - t0) / dur);
+      scroller.scrollTop = from + (to - from) * ease(p);
+      if (p < 1) glideRaf = requestAnimationFrame(step);
+      else { glideRaf = 0; scroller.style.scrollSnapType = ""; }
+    };
+    glideRaf = requestAnimationFrame(step);
+  }
+  const step = d => go((glideRaf ? target : idx) + d);
 
+  // Wheel and trackpad: one gesture moves one card. A trackpad flick keeps sending smaller and
+  // smaller "momentum" events; those are ignored, while a pause or a fresh, harder push counts again.
+  let wheelAcc = 0, wheelAt = 0, wheelLast = 0, wheelSpent = false;
+  scroller.addEventListener("wheel", e => {
+    if (e.ctrlKey || sheetFor) return;  // pinch-zoom, or a sheet is open
+    e.preventDefault();
+    const now = performance.now(), dy = e.deltaMode === 1 ? e.deltaY * 40 : e.deltaY, mag = Math.abs(dy);
+    const fresh = now - wheelAt > 180 || (mag >= 50 && mag > wheelLast * 1.3);
+    wheelAt = now; wheelLast = mag;
+    if (fresh) { wheelSpent = false; wheelAcc = 0; }
+    if (wheelSpent) return;
+    wheelAcc += dy;
+    if (Math.abs(wheelAcc) >= 30) { wheelSpent = true; step(Math.sign(wheelAcc)); }
+  }, { passive: false });
+
+  const fluidOnScreen = new Set();  // the gradient only animates while a fluid section is on screen
   const io = new IntersectionObserver(entries => entries.forEach(e => {
-    if (!e.isIntersecting) return;
-    const i = +e.target.dataset.i;
-    enter(i); setCurrent(i);
-  }), { root: scroller, threshold: .55 });
-  // the gradient only animates while a fluid section is on screen
-  const fluidOnScreen = new Set();
-  const fio = new IntersectionObserver(entries => entries.forEach(e => {
-    e.isIntersecting ? fluidOnScreen.add(e.target) : fluidOnScreen.delete(e.target);
-  }), { root: scroller });
-  secs.forEach(s => { io.observe(s); if (s.classList.contains("fluid")) fio.observe(s); });
+    const i = +e.target.dataset.i, s = e.target;
+    s.classList.toggle("near", e.isIntersecting);
+    if (s.classList.contains("fluid")) e.isIntersecting ? fluidOnScreen.add(s) : fluidOnScreen.delete(s);
+    if (e.intersectionRatio >= .15) enter(i);
+    if (e.intersectionRatio >= .55) {
+      setCurrent(i);
+      if (!glideRaf) target = i;  // keep in step with touch and scrollbar scrolling
+    }
+    if (!e.isIntersecting) leave(i);
+  }), { root: scroller, threshold: [0, .15, .55] });
+  secs.forEach(s => io.observe(s));
+
+  // While scrolling, the leaving card shrinks, fades and drifts off as the next one rises in;
+  // the decor behind moves slower than the content for depth.
+  const frames = secs.map(s => s.querySelector(".story-frame")), decor = secs.map(s => s.querySelector(".deco, .px-full"));
+  let motionRaf = 0;
+  function motion() {
+    motionRaf = 0;
+    const h = scroller.clientHeight, top = scroller.scrollTop;
+    secs.forEach((s, i) => {
+      const p = (s.offsetTop - top) / h, a = Math.abs(p);
+      if (a > 1.05) return;
+      const still = a < .002;
+      frames[i].style.transform = still ? "" : `translateY(${(p * 16).toFixed(2)}vh) scale(${(1 - a * .07).toFixed(3)})`;
+      frames[i].style.opacity = still ? "" : Math.max(0, 1 - a * 1.2).toFixed(3);
+      if (decor[i]) decor[i].style.transform = still ? "" : `translateY(${(p * -9).toFixed(2)}vh)`;
+    });
+  }
+  if (!reduce) scroller.addEventListener("scroll", () => { if (!motionRaf) motionRaf = requestAnimationFrame(motion); }, { passive: true });
 
   function loop(now) {
     const dt = Math.min(64, now - (last || now)); last = now;
@@ -672,8 +744,8 @@ const Story = (() => {
     const btn = e.target.closest("[data-act]");
     if (!btn) return;
     const act = btn.dataset.act;
-    if (act === "prev") go(idx - 1);
-    if (act === "next") go(idx + 1);
+    if (act === "prev") step(-1);
+    if (act === "next") step(1);
     if (act === "sheet-close") closeSheet();
     if (act === "top") go(0);
     if (act === "poster") savePoster(btn);
@@ -685,8 +757,8 @@ const Story = (() => {
       return;
     }
     if (e.target.closest?.("button") && (e.key === " " || e.key === "Enter")) return;
-    const step = { ArrowDown: 1, PageDown: 1, ArrowRight: 1, " ": e.shiftKey ? -1 : 1, ArrowUp: -1, PageUp: -1, ArrowLeft: -1 }[e.key];
-    if (step) go(idx + step);
+    const d = { ArrowDown: 1, PageDown: 1, ArrowRight: 1, " ": e.shiftKey ? -1 : 1, ArrowUp: -1, PageUp: -1, ArrowLeft: -1 }[e.key];
+    if (d) step(d);
     else if (e.key === "Home") go(0);
     else if (e.key === "End") go(cards.length - 1);
     else return;
@@ -696,7 +768,8 @@ const Story = (() => {
   const startAt = location.hash.match(/^#(?:story-)?(\d+)$/), first = startAt ? Math.min(+startAt[1], cards.length - 1) : 0;
   const firstFluid = cards.find(c => c.fluid);
   if (fl && firstFluid) { fl.set((cards[first].fluid || firstFluid.fluid), AMP); fl.frame(performance.now() / 1000, 1e4); }
-  if (first) secs[first].scrollIntoView({ behavior: "auto" });
+  if (first) scroller.scrollTop = secs[first].offsetTop;
+  target = first;
   setCurrent(first);
   scroller.focus({ preventScroll: true });
   requestAnimationFrame(loop);

@@ -46,9 +46,24 @@
 
 .scard { position: absolute; inset: 0; z-index: 3; display: flex; flex-direction: column; justify-content: center; padding: 15cqh 7cqw 7cqh; }
 .scard.center { align-items: center; text-align: center; }
-.scard .a { opacity: 0; transform: translateY(3.5cqh) scale(.96); }
-.scard.on .a { animation: spop .75s cubic-bezier(.2, 1.3, .3, 1) forwards; animation-delay: var(--d, 0s); }
-@keyframes spop { to { opacity: 1; transform: none; } }
+/* Entrances: elements marked .a wait hidden until their card starts arriving, then play.
+   Headlines wipe up, bars grow, hour bars rise in turn, calendar days pop in a wave. */
+.scard .a { opacity: 0; }
+.scard.on .a { animation: rise .9s cubic-bezier(.16, 1, .3, 1) both; animation-delay: var(--d, 0s); }
+@keyframes rise { from { opacity: 0; transform: translateY(5cqh) scale(.97); filter: blur(10px); } to { opacity: var(--o, 1); transform: none; filter: none; } }
+.scard.on .s-big.a, .scard.on .s-title.a, .scard.on .s-h.a { animation-name: wipe; animation-duration: 1s; }
+@keyframes wipe { from { opacity: 1; clip-path: inset(0 0 100% 0); transform: translateY(45%); } to { opacity: 1; clip-path: inset(-20% -10% -30% -10%); transform: none; } }
+.scard.on .arc-tile .a { animation-name: spin; animation-duration: 1s; animation-timing-function: cubic-bezier(.34, 1.56, .64, 1); }
+@keyframes spin { from { opacity: 0; transform: scale(.2) rotate(-50deg); } to { opacity: 1; transform: none; } }
+.scard .tok-bar b { transform: scaleX(0); transform-origin: left; }
+.scard.on .tok-bar b { animation: growX 1.2s cubic-bezier(.16, 1, .3, 1) both; animation-delay: calc(var(--d, 0s) + .2s); }
+@keyframes growX { to { transform: none; } }
+.scard .hbars button { transform: scaleY(0); transform-origin: bottom; }
+.scard.on .hbars button { animation: growY .8s cubic-bezier(.16, 1, .3, 1) both; animation-delay: calc(.3s + var(--i, 0) * 25ms); }
+@keyframes growY { to { transform: none; } }
+.scard .cal i { transform: scale(0); opacity: var(--o, 1); }
+.scard.on .cal i { animation: popIn .45s cubic-bezier(.34, 1.56, .64, 1) both; animation-delay: calc(.3s + var(--w, 0) * 9ms); }
+@keyframes popIn { to { transform: none; } }
 
 .s-kick { font: 600 3.3cqw/1.25 var(--mono); letter-spacing: .14em; text-transform: uppercase; margin: 0 0 3cqh; }
 .s-title { font-weight: 900; font-size: 15cqw; line-height: .92; letter-spacing: -.04em; margin: 0; text-wrap: balance; }
@@ -163,9 +178,26 @@
 .s-chips { display: flex; flex-wrap: wrap; gap: 2cqw; margin-top: 3.5cqh; justify-content: center; }
 .s-chip { font-weight: 700; font-size: 3.6cqw; line-height: 1; padding: 2cqw 3.6cqw; border-radius: 99px; border: .45cqw solid var(--ink-s); background: rgba(255,255,255,.6); }
 
-/* the pixel-art card */
+/* the pixel-art card: the art fills the whole section behind the column */
 .scard.paper { padding: 0; justify-content: flex-end; }
-.px { position: absolute; inset: 0; width: 100%; height: 100%; image-rendering: pixelated; }
+.px-full { position: absolute; inset: 0; z-index: 0; width: 100%; height: 100%; display: block; image-rendering: pixelated; }
+
+/* side decor: giant outlined words drifting past, masked out from behind the content column */
+.deco {
+  --col: min(100vw, 62dvh, 560px);
+  position: absolute; inset: 0; z-index: 0; overflow: hidden; pointer-events: none;
+  -webkit-mask-image: linear-gradient(90deg, #000 calc(50% - var(--col) / 2 - 40px), transparent calc(50% - var(--col) / 2 + 10px), transparent calc(50% + var(--col) / 2 - 10px), #000 calc(50% + var(--col) / 2 + 40px));
+          mask-image: linear-gradient(90deg, #000 calc(50% - var(--col) / 2 - 40px), transparent calc(50% - var(--col) / 2 + 10px), transparent calc(50% + var(--col) / 2 - 10px), #000 calc(50% + var(--col) / 2 + 40px));
+}
+.mq { position: absolute; left: 0; white-space: nowrap; font: 900 22vh/1 "Figtree", sans-serif; letter-spacing: -.045em; text-transform: uppercase; color: transparent; -webkit-text-stroke: 2px rgba(13,12,16,.2); }
+.mq-0 { top: 3vh; } .mq-1 { top: 38vh; } .mq-2 { top: 73vh; }
+.mq-track { display: flex; width: max-content; animation: marquee 80s linear infinite; animation-play-state: paused; }
+.mq-track span { padding-right: .25em; }
+.mq-1 .mq-track { animation-direction: reverse; animation-duration: 100s; }
+.mq-2 .mq-track { animation-duration: 64s; }
+.slide.near .mq-track { animation-play-state: running; }
+@keyframes marquee { to { transform: translateX(-50%); } }
+.slide .story-frame { z-index: 1; }
 .px-cap { position: relative; margin: 0 4.5cqw 4.5cqw; background: #fff; border: .5cqw solid var(--ink-s); border-radius: 3cqw; padding: 4.2cqw; box-shadow: 1.4cqw 1.4cqw 0 var(--ink-s); }
 .px-cap .s-kick { margin-bottom: 1.4cqh; }
 .px-cap .s-p { margin-top: 0; font-size: 4cqw; }
@@ -218,11 +250,14 @@
 .sheet .tok-bar { background: rgba(13,12,16,.06); }
 
 @media (max-width: 560px) {
+  .deco { display: none; }
   .story-bars { left: 10px; right: 10px; top: 6px; }
   .story-top { left: 16px; right: 16px; top: 26px; font-size: 11px; }
   .story-nav, .story-hint { display: none; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .scard .a { opacity: 1; transform: none; animation: none; }
+  .scard .a { opacity: var(--o, 1); transform: none; animation: none; }
+  .scard .tok-bar b, .scard .hbars button, .scard .cal i { transform: none; animation: none; }
+  .mq-track { animation: none; }
   .sheet-card { animation: none; }
 }
