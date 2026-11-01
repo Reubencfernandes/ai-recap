@@ -1,4 +1,4 @@
-/* ---------- the recap: one full-page story of 9:16 cards ---------- */
+/* ---------- the recap: a page of full-screen cards you scroll through ---------- */
 // Flat pastel cards carry the big type, fluid gradient cards get wilder with your
 // usage tier (Base, Push, All-Out), one card turns your year into dithered pixel art,
 // and "Save art" / "Save poster" draw a 1080x1920 poster with your stats.
@@ -189,10 +189,7 @@ function pixelArt(canvas, W, H, ySpan = [.18, .82]) {  // ySpan: vertical band s
 /* ---------- shared pieces ---------- */
 const allActivity = D.tools.reduce((a, t) => a + activity(t), 0) || 1;
 const svgIcon = d => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>`;
-const ICON = {
-  pause: svgIcon("M8 5v14M16 5v14"), play: svgIcon("M7 5l12 7-12 7z"), close: svgIcon("M6 6l12 12M18 6L6 18"),
-  prev: svgIcon("M15 5l-7 7 7 7"), next: svgIcon("M9 5l7 7-7 7"),
-};
+const ICON = { close: svgIcon("M6 6l12 12M18 6L6 18") };
 // Token rows: which models consumed your tokens, with anything a tool didn't attribute shown separately
 const tokenRows = (limit = 5) => {
   const rows = D.model_tokens.slice(0, limit).map(m => ({ name: prettyModel(m.name), tool: m.tool, n: m.tokens, color: color(m.tool) }));
@@ -429,13 +426,13 @@ function storyCards() {
   const cards = [], tools = D.tools, top = tools[0];
   const d = s => `style="--d:${s}s"`;
 
-  cards.push({ fluid: TIERS[TIER][1], cls: "intro", dur: 7000, html: () => `
+  cards.push({ fluid: TIERS[TIER][1], cls: "intro", html: () => `
     <div class="arc">${arcHTML()}</div>
     <div class="intro-copy">
       <p class="s-kick a">${isYear ? "Your year with AI" : "Your AI recap"}</p>
       <h1 class="s-title a" style="--d:.1s">AI Recap ${esc(D.label)}</h1>
       <p class="s-p a" ${d(.25)}><b>${plural(tools.length, "tool")}</b>, <b>${full(tot.prompts || tot.sessions)} ${tot.prompts ? "prompts" : "sessions"}</b> and <b>${plural(tot.active_days, "active day")}</b>${D.devices.length ? ` on ${D.devices.length} devices` : ""}.</p>
-      <p class="s-hint a" ${d(.6)}>Tap a logo to open it<br>Tap anywhere to start</p>
+      <p class="s-hint a" ${d(.6)}>Tap a logo to open it<br>Scroll to start ↓</p>
     </div>` });
 
   if (tot.prompts) cards.push({ fluid: PAL.base, html: () => `
@@ -459,7 +456,7 @@ function storyCards() {
     <p class="s-p a" ${d(.4)}><b>${full(perDay)}</b> ${tot.prompts ? "prompts" : "sessions"}${tot.hours ? ` and <b>${(tot.hours / Math.max(1, tot.active_days)).toFixed(1)}</b> active hours` : ""} on an average active day. The gradients in this recap move at your tier's pace.</p>
     <p class="s-note a" ${d(.5)}>Base: under 8 a day · Push: 8 to 20 · All-Out: 20+</p>` });
 
-  if (tools.length > 1) cards.push({ flat: "#c9e4ff", dur: 8000, html: () => `
+  if (tools.length > 1) cards.push({ flat: "#c9e4ff", html: () => `
     <p class="s-kick a">Your AI lineup</p>
     <h2 class="s-h a" style="margin-top:0;--d:.1s">${tools.length} tools in rotation.</h2>
     <ol class="rank">${tools.slice(0, 7).map((t, i) => `<li class="a" ${d(.2 + i * .06)}><button class="rank-btn" data-tool="${t.key}" aria-label="${esc(t.name)} details">
@@ -473,7 +470,7 @@ function storyCards() {
     <p class="s-p a" ${d(.3)}>${top.sessions_only ? `<b>${plural(top.sessions, "session")}</b>` : `<b>${full(top.prompts)}</b> prompts · <b>${full(top.sessions)}</b> sessions`}${top.hours >= 1 ? ` · <b>${fmtFns.hours(top.hours)}</b> hours` : ""}</p>
     ${top.top_model || top.top_project ? `<p class="s-p a" style="margin-top:1.2cqh;--d:.4s">${top.top_model ? `Mostly <b>${esc(prettyModel(top.top_model))}</b>` : ""}${top.top_model && top.top_project ? ", on " : top.top_project ? "Mostly on " : ""}${top.top_project ? `<b>${esc(top.top_project)}</b>` : ""}.</p>` : ""}` });
 
-  cards.push({ flat: "#fff3d6", dur: 8000, html: () => `
+  cards.push({ flat: "#fff3d6", html: () => `
     <p class="s-kick a">Your year, day by day</p>
     <h2 class="s-h a" style="margin-top:0;--d:.1s">You showed up on ${plural(tot.active_days, "day")}.</h2>
     <div class="s-box a" ${d(.25)}>${calendarGrid()}</div>
@@ -498,14 +495,14 @@ function storyCards() {
     <h2 class="s-h a" ${d(.2)}>days in a row.</h2>
     <p class="s-p a" ${d(.35)}>${niceDate(D.streak.start)} to ${niceDate(D.streak.end)}, without missing a day.${D.streak.current > 1 ? ` You're on a <b>${D.streak.current}-day streak</b> right now.` : ""}</p>` });
 
-  if (tot.tokens) cards.push({ fluid: PAL.sun, dur: 9000, html: () => `
+  if (tot.tokens) cards.push({ fluid: PAL.sun, html: () => `
     <p class="s-kick a">Tokens processed</p>
     <p class="s-big a" style="--fs:24cqw;--d:.1s"><span data-count="${tot.tokens}" data-fmt="compact">${compact(tot.tokens)}</span></p>
     <p class="s-p a" style="margin-top:1.4cqh;--d:.2s">About <b>${compact(tot.tokens / 780000)}×</b> the length of <i>War and Peace</i>. Here's which models read it:</p>
     ${tokHTML(tokenRows(5), true)}
     ${tot.cost >= 1 ? `<p class="s-note a" ${d(.6)}>At API prices, Claude Code alone would have cost $${full(tot.cost)}.</p>` : ""}` });
 
-  if (D.models.length) cards.push({ flat: "#ffa8c8", dur: 8000, html: () => `
+  if (D.models.length) cards.push({ flat: "#ffa8c8", html: () => `
     <p class="s-kick a">Your top models</p>
     <ol class="rank">${D.models.slice(0, 6).map((m, i) => `<li class="a" ${d(.1 + i * .07)}><span class="n">${i + 1}</span><i class="dotc" style="--c:${color(m.tool)}"></i><span class="nm">${esc(prettyModel(m.name))}<em>${esc(toolName(m.tool))}</em></span><span class="v">${compact(m.count)}</span></li>`).join("")}</ol>
     <p class="s-note a" ${d(.55)}>Ranked by how many of your prompts each one answered.</p>` });
@@ -523,7 +520,7 @@ function storyCards() {
       ${D.commands.length ? `<p class="s-p a" ${d(.55)}>Go-to command: <b class="mono">${esc(D.commands[0][0])}</b>, run ${full(D.commands[0][1])} times.</p>` : ""}` });
   }
 
-  if (D.projects.length) cards.push({ flat: "#b9f2dc", dur: 8000, html: () => `
+  if (D.projects.length) cards.push({ flat: "#b9f2dc", html: () => `
     <p class="s-kick a">Where the work went</p>
     <ol class="rank">${D.projects.slice(0, 5).map((p, i) => `<li class="a" ${d(.1 + i * .07)}><span class="n">${i + 1}</span><i></i><span class="nm">${esc(p.name)}</span><span class="v">${plural(p.sessions, "session")}</span></li>`).join("")}</ol>` });
 
@@ -547,7 +544,7 @@ function storyCards() {
     <ol class="rank">${D.devices.map((dv, i) => `<li class="a" ${d(.2 + i * .08)}><span class="n">${i + 1}</span><i></i><span class="nm">${esc(dv.name)}<em>${dv.tools.map(toolName).map(esc).join(", ")}</em></span><span class="v">${compact(dv.prompts)}</span></li>`).join("")}</ol>` });
 
   let art = null;
-  cards.push({ flat: "#ffffff", cls: "paper", dur: 8000, html: () => `
+  cards.push({ flat: "#ffffff", cls: "paper", html: () => `
     <canvas class="px" width="${72 * 6}" height="${128 * 6}" role="img" aria-label="Pixel art made from your year"></canvas>
     <div class="px-cap a" ${d(.6)}>
       <p class="s-kick">Your year in pixels</p>
@@ -563,83 +560,86 @@ function storyCards() {
     <p class="s-p a" ${d(.3)}>${esc(D.archetype.blurb)}</p>
     ${D.archetype.traits.length ? `<div class="s-chips a" ${d(.45)}>${D.archetype.traits.map(t => `<span class="s-chip">also ${esc(t.replace(/^The /, "the "))}</span>`).join("")}</div>` : ""}` });
 
-  cards.push({ flat: "#a7e5ee", cls: "sumcard", dur: 12000, html: () => `
+  cards.push({ flat: "#a7e5ee", cls: "sumcard", html: () => `
     <div class="a">${summaryHTML("storySummary")}</div>
-    <div class="story-actions a" ${d(.3)}><button class="story-btn" data-act="poster">Save poster</button><button class="story-btn ghost" data-act="replay">Replay</button></div>
+    <div class="story-actions a" ${d(.3)}><button class="story-btn" data-act="poster">Save poster</button><button class="story-btn ghost" data-act="top">Back to top</button></div>
     <p class="s-note a" style="text-align:center;--d:.4s">The poster adds tokens by model and your top tools.</p>`,
     after: el => pixelArt(el.querySelector(".sum-art canvas"), 128, 72).draw(1) });
 
-  return cards.map(c => ({ dur: 6500, ...c }));
+  return cards;
 }
 
-/* ---------- the player: the recap is one full-page story ---------- */
+/* ---------- the page: every card is a full-screen section you scroll through ---------- */
 const Story = (() => {
+  const cards = storyCards();
   const root = document.createElement("main");
   root.className = "story";
   root.setAttribute("aria-label", `AI Recap ${D.label}`);
-  // The background fills the window; cards render in a centered, borderless column (the size
-  // container their cqw/cqh units refer to). Controls and the details sheet live at page level.
+  // The fixed WebGL gradient sits behind everything; flat sections paint their own color over it and
+  // fluid sections are see-through. Each section's column is the size container for its cq units.
   root.innerHTML = `
     <canvas class="story-bg" aria-hidden="true"></canvas>
-    <div class="story-flat" aria-hidden="true"></div>
-    <div class="story-bars" aria-hidden="true"></div>
-    <div class="story-top"><span>AI Recap · ${esc(D.label)}</span>
-      <button class="story-ic" data-act="pause" aria-label="Pause">${ICON.pause}</button></div>
-    <button class="story-step prev" data-act="prev" aria-label="Previous card">${ICON.prev}</button>
-    <div class="story-frame" tabindex="-1"><div class="story-stage" aria-live="polite"></div></div>
-    <button class="story-step next" data-act="next" aria-label="Next card">${ICON.next}</button>
+    <div class="story-scroll" tabindex="-1">${cards.map((c, i) => `
+      <section class="slide ${c.flat ? "flat" : "fluid"}" data-i="${i}" aria-label="Card ${i + 1} of ${cards.length}"
+        style="${c.flat ? `--flat:${c.flat}` : `--fluidcss:${cssFluid(c.fluid)}`}">
+        <div class="story-frame"><div class="scard ${c.cls || ""}">${c.html()}</div></div>
+      </section>`).join("")}</div>
+    <nav class="story-bars" aria-label="Cards">${cards.map((_, i) => `<button data-go="${i}" aria-label="Go to card ${i + 1}"><b></b></button>`).join("")}</nav>
+    <div class="story-top"><span>AI Recap · ${esc(D.label)}</span><span class="story-count" aria-hidden="true"></span></div>
+    <div class="story-nav">
+      <button class="story-step" data-act="prev" aria-label="Previous card">${svgIcon("M5 15l7-7 7 7")}</button>
+      <button class="story-step" data-act="next" aria-label="Next card">${svgIcon("M5 9l7 7 7-7")}</button>
+    </div>
     <div class="sheet" hidden><div class="sheet-box"></div></div>
-    <p class="story-hint">← → to move · space to pause · tap logos, hours and bars for details</p>`;
+    <p class="story-hint">Scroll or use ↑ ↓ · tap logos, hours and bars for details</p>`;
   document.body.appendChild(root);
-  const frame = root.querySelector(".story-frame"), stage = root.querySelector(".story-stage");
+  const scroller = root.querySelector(".story-scroll"), secs = [...scroller.children];
+  const bars = root.querySelector(".story-bars"), counter = root.querySelector(".story-count"), bg = root.querySelector(".story-bg");
   const sheet = root.querySelector(".sheet"), sheetBox = root.querySelector(".sheet-box");
-  const bars = root.querySelector(".story-bars"), flat = root.querySelector(".story-flat"), bg = root.querySelector(".story-bg");
-  const pauseBtn = root.querySelector('[data-act="pause"]');
   const [prevBtn, nextBtn] = root.querySelectorAll(".story-step");
-  const cards = storyCards();
-  bars.innerHTML = cards.map(() => "<i><b></b></i>").join("");
   const fl = fluid(bg, .35);
-  let idx = 0, elapsed = 0, userPaused = false, held = false, sheetFor = null, last = 0;
+  if (!fl) root.classList.add("nofx");
+  let idx = -1, sheetFor = null, last = 0;
 
-  function show(i) {
-    idx = Math.max(0, Math.min(cards.length - 1, i));
-    elapsed = 0;
-    closeSheet();
-    const c = cards[idx];
-    flat.style.setProperty("--flat", c.flat || "transparent");
-    flat.classList.toggle("show", !!c.flat);
-    document.querySelector('meta[name="theme-color"]').content = c.flat || c.fluid[0];
-    if (c.fluid) {
-      if (fl) { fl.set(c.fluid, AMP); if (reduce) fl.frame(0, 1e4); } else bg.style.background = cssFluid(c.fluid);
-    }
-    stage.innerHTML = `<div class="scard ${c.cls || ""}">${c.html()}</div>`;
-    const el = stage.firstElementChild;
-    requestAnimationFrame(() => { el.classList.add("on"); el.querySelectorAll("[data-count]").forEach(countUp); c.after?.(el); });
-    [...bars.children].forEach((b, j) => { b.firstElementChild.style.transform = `scaleX(${j < idx ? 1 : 0})`; });
-    prevBtn.disabled = idx === 0;
-    nextBtn.disabled = idx === cards.length - 1;
-    history.replaceState(null, "", idx ? `#${idx}` : location.pathname + location.search);
+  const seen = new Set();
+  function enter(i) {  // the first time a card is on screen, play its entrance
+    if (seen.has(i)) return;
+    seen.add(i);
+    const el = secs[i].querySelector(".scard");
+    el.classList.add("on");
+    el.querySelectorAll("[data-count]").forEach(countUp);
+    cards[i].after?.(el);
   }
-  const next = () => { if (idx < cards.length - 1) show(idx + 1); };
-  const prev = () => show(idx - 1);
+  function setCurrent(i) {
+    if (i === idx) return;
+    idx = i;
+    const c = cards[i];
+    if (c.fluid && fl) { fl.set(c.fluid, AMP); if (reduce) fl.frame(0, 1e4); }
+    document.querySelector('meta[name="theme-color"]').content = c.flat || c.fluid[0];
+    [...bars.children].forEach((b, j) => b.classList.toggle("done", j <= i));
+    counter.textContent = `${String(i + 1).padStart(2, "0")} / ${cards.length}`;
+    prevBtn.disabled = i === 0;
+    nextBtn.disabled = i === cards.length - 1;
+    history.replaceState(null, "", i ? `#${i}` : location.pathname + location.search);
+  }
+  const go = i => secs[Math.max(0, Math.min(cards.length - 1, i))].scrollIntoView({ behavior: reduce ? "auto" : "smooth" });
+
+  const io = new IntersectionObserver(entries => entries.forEach(e => {
+    if (!e.isIntersecting) return;
+    const i = +e.target.dataset.i;
+    enter(i); setCurrent(i);
+  }), { root: scroller, threshold: .55 });
+  // the gradient only animates while a fluid section is on screen
+  const fluidOnScreen = new Set();
+  const fio = new IntersectionObserver(entries => entries.forEach(e => {
+    e.isIntersecting ? fluidOnScreen.add(e.target) : fluidOnScreen.delete(e.target);
+  }), { root: scroller });
+  secs.forEach(s => { io.observe(s); if (s.classList.contains("fluid")) fio.observe(s); });
 
   function loop(now) {
     const dt = Math.min(64, now - (last || now)); last = now;
-    const c = cards[idx];
-    if (!userPaused && !held && !sheetFor && !reduce) {
-      elapsed += dt;
-      if (elapsed >= c.dur) { if (idx < cards.length - 1) show(idx + 1); else elapsed = c.dur; }
-    }
-    const bar = bars.children[idx]?.firstElementChild;
-    if (bar) bar.style.transform = `scaleX(${reduce ? 1 : Math.min(1, elapsed / cards[idx].dur)})`;
-    if (fl && !reduce && !cards[idx].flat) fl.frame(now / 1000, dt);
+    if (fl && !reduce && fluidOnScreen.size && !document.hidden) fl.frame(now / 1000, dt);
     requestAnimationFrame(loop);
-  }
-
-  function setPaused(p) {
-    userPaused = p;
-    pauseBtn.innerHTML = p ? ICON.play : ICON.pause;
-    pauseBtn.setAttribute("aria-label", p ? "Play" : "Pause");
   }
 
   function openSheet(key) {
@@ -653,46 +653,30 @@ const Story = (() => {
     if (!sheetFor) return;
     sheetFor = null;
     sheet.hidden = true; sheetBox.innerHTML = "";
-    frame.focus({ preventScroll: true });
+    scroller.focus({ preventScroll: true });
   }
-
-  // Tap anywhere: the left third of the window goes back, the rest goes forward; press and hold to pause.
-  let holdTimer = 0, wasHeld = false;
-  const ignore = e => e.target.closest("button, .sheet, .story-top");
-  root.addEventListener("pointerdown", e => {
-    if (ignore(e)) return;
-    wasHeld = false;
-    holdTimer = setTimeout(() => { held = wasHeld = true; }, 220);
-  });
-  root.addEventListener("pointerup", e => {
-    if (ignore(e)) return;
-    clearTimeout(holdTimer); held = false;
-    if (wasHeld) return;
-    if (e.clientX < innerWidth * .3) prev(); else next();
-  });
-  root.addEventListener("pointercancel", () => { clearTimeout(holdTimer); held = false; });
-  root.addEventListener("contextmenu", e => { if (!ignore(e)) e.preventDefault(); });
 
   root.addEventListener("click", e => {
     if (e.target === sheet || e.target === sheetBox) return closeSheet();  // tap outside the sheet's card
-    const tool = e.target.closest("[data-tool], [data-sheet]");
-    if (tool) return openSheet(tool.dataset.tool || tool.dataset.sheet);
+    const opener = e.target.closest("[data-tool], [data-sheet]");
+    if (opener) return openSheet(opener.dataset.tool || opener.dataset.sheet);
     const hour = e.target.closest("[data-hour]");
-    if (hour) {  // show that hour's breakdown, and hold the card so it can be read
+    if (hour) {  // show that hour's breakdown
       const card = hour.closest(".scard");
       card.querySelectorAll("[data-hour]").forEach(b => b.classList.toggle("sel", b === hour));
       card.querySelector(".hour-cap").innerHTML = hourCaption(+hour.dataset.hour);
-      return setPaused(true);
+      return;
     }
+    const jump = e.target.closest("[data-go]");
+    if (jump) return go(+jump.dataset.go);
     const btn = e.target.closest("[data-act]");
     if (!btn) return;
     const act = btn.dataset.act;
-    if (act === "pause") setPaused(!userPaused);
-    if (act === "prev") prev();
-    if (act === "next") next();
+    if (act === "prev") go(idx - 1);
+    if (act === "next") go(idx + 1);
     if (act === "sheet-close") closeSheet();
-    if (act === "replay") { setPaused(false); show(0); }
-    if (act === "poster") { setPaused(true); savePoster(btn); }
+    if (act === "top") go(0);
+    if (act === "poster") savePoster(btn);
   });
 
   addEventListener("keydown", e => {
@@ -700,19 +684,21 @@ const Story = (() => {
       if (e.key === "Escape") { e.preventDefault(); closeSheet(); }
       return;
     }
-    const onButton = e.target.closest?.("button");
-    if (e.key === "ArrowRight" || e.key === "PageDown") next();
-    else if (e.key === "ArrowLeft" || e.key === "PageUp") prev();
-    else if (e.key === "Home") show(0);
-    else if (e.key === "End") show(cards.length - 1);
-    else if (e.key === " " && !onButton) setPaused(!userPaused);
+    if (e.target.closest?.("button") && (e.key === " " || e.key === "Enter")) return;
+    const step = { ArrowDown: 1, PageDown: 1, ArrowRight: 1, " ": e.shiftKey ? -1 : 1, ArrowUp: -1, PageUp: -1, ArrowLeft: -1 }[e.key];
+    if (step) go(idx + step);
+    else if (e.key === "Home") go(0);
+    else if (e.key === "End") go(cards.length - 1);
     else return;
     e.preventDefault();
   });
 
-  const start = location.hash.match(/^#(?:story-)?(\d+)$/);
-  show(start ? +start[1] : 0);
-  if (fl) fl.frame(performance.now() / 1000, 1e4);
+  const startAt = location.hash.match(/^#(?:story-)?(\d+)$/), first = startAt ? Math.min(+startAt[1], cards.length - 1) : 0;
+  const firstFluid = cards.find(c => c.fluid);
+  if (fl && firstFluid) { fl.set((cards[first].fluid || firstFluid.fluid), AMP); fl.frame(performance.now() / 1000, 1e4); }
+  if (first) secs[first].scrollIntoView({ behavior: "auto" });
+  setCurrent(first);
+  scroller.focus({ preventScroll: true });
   requestAnimationFrame(loop);
-  return { show, openSheet };
+  return { go, openSheet };
 })();

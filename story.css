@@ -1,39 +1,47 @@
-/* ---------- the recap: one full-page story ---------- */
-/* The background (a fluid WebGL gradient or a flat pastel) fills the window. Cards render in a
-   centered, borderless column, which is the size container their cqw/cqh units refer to. */
-.story { position: fixed; inset: 0; overflow: hidden; cursor: pointer; }
-.story-bg, .story-flat { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
-.story-flat { background-color: var(--flat, #f4f0dc); opacity: 0; transition: opacity .45s ease, background-color .45s ease; }
-.story-flat.show { opacity: 1; }
-.story-frame {
-  --col: min(100vw, 62dvh, 560px);
-  position: absolute; z-index: 1; inset: 0; margin: 0 auto; width: var(--col); height: 100dvh;
-  container-type: size; color: var(--ink-s); font-family: "Figtree", var(--display);
-  user-select: none; -webkit-user-select: none; outline: none;
+/* ---------- the recap: a page of full-screen cards you scroll through ---------- */
+/* A fixed WebGL gradient sits behind the page. Flat sections paint their own pastel over it and
+   fluid sections are see-through. Each section's centered column is the size container its cq units use. */
+.story { position: fixed; inset: 0; overflow: hidden; }
+.story-bg { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.story-scroll {
+  position: absolute; inset: 0; z-index: 1; overflow-x: hidden; overflow-y: auto; outline: none;
+  scroll-snap-type: y mandatory; scrollbar-width: none; -webkit-overflow-scrolling: touch;
 }
-.story-bars { position: absolute; top: 12px; left: 24px; right: 24px; z-index: 6; display: flex; gap: 5px; }
-.story-bars i { flex: 1; height: 4px; border-radius: 2px; background: rgba(13,12,16,.18); overflow: hidden; }
-.story-bars b { display: block; height: 100%; background: var(--ink-s); transform: scaleX(0); transform-origin: left; }
+.story-scroll::-webkit-scrollbar { display: none; }
+.slide { position: relative; height: 100dvh; scroll-snap-align: start; scroll-snap-stop: always; overflow: hidden; }
+.slide.flat { background: var(--flat); }
+.nofx .slide.fluid { background: var(--fluidcss); }
+.story-frame {
+  position: absolute; inset: 0; margin: 0 auto; width: min(100vw, 62dvh, 560px); height: 100%;
+  container-type: size; color: var(--ink-s); font-family: "Figtree", var(--display);
+}
+.story-bars { position: absolute; top: 8px; left: 24px; right: 24px; z-index: 6; display: flex; gap: 5px; }
+.story-bars button { flex: 1; padding: 5px 0; border: 0; background: none; cursor: pointer; }
+.story-bars b { display: block; height: 4px; border-radius: 2px; background: rgba(13,12,16,.18); transition: background .3s; }
+.story-bars button:hover b { background: rgba(13,12,16,.4); }
+.story-bars button.done b { background: var(--ink-s); }
 .story-top {
-  position: absolute; top: 26px; left: 24px; right: 16px; z-index: 6; display: flex; align-items: center; justify-content: space-between;
-  font: 600 12px/1 var(--mono); letter-spacing: .16em; text-transform: uppercase; color: var(--ink-s); cursor: default;
+  position: absolute; top: 30px; left: 24px; right: 24px; z-index: 6; display: flex; align-items: center; justify-content: space-between;
+  font: 600 12px/1 var(--mono); letter-spacing: .16em; text-transform: uppercase; color: var(--ink-s); pointer-events: none;
+}
+.story-nav {
+  position: absolute; z-index: 5; top: 50%; transform: translateY(-50%); display: flex; flex-direction: column; gap: 14px;
+  right: max(16px, calc(50% - min(100vw, 62dvh, 560px) / 2 - 88px));
 }
 .story-ic { width: 40px; height: 40px; border: 0; border-radius: 50%; background: transparent; color: var(--ink-s); cursor: pointer; display: grid; place-items: center; }
 .story-ic svg { width: 18px; height: 18px; stroke: currentColor; stroke-width: 2.4; fill: none; stroke-linecap: round; stroke-linejoin: round; }
 .story-ic:hover { background: rgba(13,12,16,.08); }
 .story-step {
-  position: absolute; top: calc(50% - 26px); z-index: 5; width: 52px; height: 52px; border-radius: 50%;
-  border: 3px solid var(--ink-s); background: #fff; color: var(--ink-s); cursor: pointer; display: grid; place-items: center;
-  box-shadow: 4px 4px 0 var(--ink-s); transition: transform .12s, box-shadow .12s, opacity .2s;
+  width: 52px; height: 52px; border-radius: 50%; border: 3px solid var(--ink-s); background: #fff; color: var(--ink-s);
+  cursor: pointer; display: grid; place-items: center; box-shadow: 4px 4px 0 var(--ink-s); transition: transform .12s, box-shadow .12s, opacity .2s;
 }
-.story-step.prev { left: max(16px, calc(50% - min(100vw, 62dvh, 560px) / 2 - 88px)); }
-.story-step.next { right: max(16px, calc(50% - min(100vw, 62dvh, 560px) / 2 - 88px)); }
 .story-step svg { width: 22px; height: 22px; stroke: currentColor; stroke-width: 2.6; fill: none; stroke-linecap: round; stroke-linejoin: round; }
 .story-step:hover { transform: translate(-1px, -1px); box-shadow: 5px 5px 0 var(--ink-s); }
 .story-step:active { transform: translate(2px, 2px); box-shadow: 2px 2px 0 var(--ink-s); }
 .story-step:disabled { opacity: .3; cursor: default; transform: none; box-shadow: 4px 4px 0 var(--ink-s); }
-.story-hint { position: absolute; bottom: 12px; left: 0; right: 0; z-index: 1; margin: 0; text-align: center; font: 500 12px var(--mono); color: rgba(13,12,16,.7); pointer-events: none; }
-.story-ic:focus-visible, .story-btn:focus-visible, .rank-btn:focus-visible, .arc-tile:focus-visible, .tile-btn:focus-visible, .hbars button:focus-visible, .linkish:focus-visible { outline: 2px solid var(--ink-s); outline-offset: 3px; }
+.story-hint { position: absolute; bottom: 12px; left: 0; right: 0; z-index: 2; margin: 0; text-align: center; font: 500 12px var(--mono); color: rgba(13,12,16,.7); pointer-events: none; }
+.story-ic:focus-visible, .story-btn:focus-visible, .rank-btn:focus-visible, .arc-tile:focus-visible, .tile-btn:focus-visible,
+.hbars button:focus-visible, .linkish:focus-visible, .s-link:focus-visible, .story-bars button:focus-visible { outline: 2px solid var(--ink-s); outline-offset: 3px; }
 .story-step:focus-visible { outline: 3px solid var(--ink-s); outline-offset: 4px; }
 
 .scard { position: absolute; inset: 0; z-index: 3; display: flex; flex-direction: column; justify-content: center; padding: 15cqh 7cqw 7cqh; }
@@ -210,9 +218,9 @@
 .sheet .tok-bar { background: rgba(13,12,16,.06); }
 
 @media (max-width: 560px) {
-  .story-bars { left: 10px; right: 10px; top: 10px; }
-  .story-top { left: 16px; right: 8px; top: 22px; font-size: 11px; }
-  .story-step, .story-hint { display: none; }
+  .story-bars { left: 10px; right: 10px; top: 6px; }
+  .story-top { left: 16px; right: 16px; top: 26px; font-size: 11px; }
+  .story-nav, .story-hint { display: none; }
 }
 @media (prefers-reduced-motion: reduce) {
   .scard .a { opacity: 1; transform: none; animation: none; }
