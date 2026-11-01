@@ -1,0 +1,11 @@
+# Generated pages and data contain your project names, prompt words and usage.
+# Keep them out of git.
+recap.html
+demo.html
+*.snapshot.json
+stats.json
+*-stats.json
+
+__pycache__/
+*.pyc
+.DS_Store
