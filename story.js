@@ -1,7 +1,7 @@
-/* ---------- story mode: tap-through 9:16 cards ---------- */
-// Three kinds of card: flat pastel cards carry the big type, fluid gradient cards
-// get wilder with your usage tier (Base, Push, All-Out), and one card turns your
-// year into dithered pixel art that is unique to your numbers.
+/* ---------- the recap: one full-page story of 9:16 cards ---------- */
+// Flat pastel cards carry the big type, fluid gradient cards get wilder with your
+// usage tier (Base, Push, All-Out), one card turns your year into dithered pixel art,
+// and "Save art" / "Save poster" draw a 1080x1920 poster with your stats.
 
 const mixHex = (a, b, k) => {
   const rgb = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
@@ -22,7 +22,7 @@ const perDay = (tot.prompts || tot.sessions) / Math.max(1, tot.active_days);
 const TIER = perDay >= 20 ? 2 : perDay >= 8 ? 1 : 0;
 const AMP = TIERS[TIER][2];
 const cssFluid = p => `radial-gradient(55% 45% at 25% 20%, ${p[1]}, transparent 70%), radial-gradient(60% 55% at 80% 62%, ${p[2]}, transparent 72%), radial-gradient(50% 40% at 30% 96%, ${p[3]}, transparent 70%), ${p[0]}`;
-const sTile = (t, cls = "") => `<span class="s-tile ${cls}" style="--c:${t.color};--c1:${mixHex(t.color, "#ffffff", .45)};--c2:${mixHex(t.color, "#000000", .35)};--fg:${isLight(t.color) ? "#16131c" : "#fff"}">${logo(t)}</span>`;
+const sTile = (t, cls = "") => `<span class="s-tile ${cls}" style="--c:${t.color}">${logo(t)}</span>`;
 const fitBig = s => `--fs:${Math.min(32, 150 / String(s).length).toFixed(1)}cqw`;
 
 /* Fluid gradient: domain-warped noise, after "Base / Push / All-Out" intensity cards. */
@@ -186,7 +186,85 @@ function pixelArt(canvas, W, H, ySpan = [.18, .82]) {  // ySpan: vertical band s
   };
 }
 
-/* The shareable summary card, used as the story's last card and the page's last section. */
+/* ---------- shared pieces ---------- */
+const allActivity = D.tools.reduce((a, t) => a + activity(t), 0) || 1;
+const svgIcon = d => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>`;
+const ICON = {
+  pause: svgIcon("M8 5v14M16 5v14"), play: svgIcon("M7 5l12 7-12 7z"), close: svgIcon("M6 6l12 12M18 6L6 18"),
+  prev: svgIcon("M15 5l-7 7 7 7"), next: svgIcon("M9 5l7 7-7 7"),
+};
+// Token rows: which models consumed your tokens, with anything a tool didn't attribute shown separately
+const tokenRows = (limit = 5) => {
+  const rows = D.model_tokens.slice(0, limit).map(m => ({ name: prettyModel(m.name), tool: m.tool, n: m.tokens, color: color(m.tool) }));
+  if (D.unattributed_tokens > 0) rows.push({ name: "Model not recorded", tool: null, n: D.unattributed_tokens, color: "#b9b4a6" });
+  return rows;
+};
+const tokHTML = (rows, anim) => {
+  const max = Math.max(1, ...rows.map(r => r.n));
+  return `<div class="tok">${rows.map((r, i) => `<div class="tok-row ${anim ? "a" : ""}" style="--d:${(.25 + i * .06).toFixed(2)}s">
+    <span class="nm">${esc(r.name)}${r.tool ? ` <em>${esc(toolName(r.tool))}</em>` : ""}</span><span class="v">${compact(r.n)}</span>
+    <i class="tok-bar"><b style="width:${Math.max(2, r.n / max * 100).toFixed(1)}%;background:${r.color}"></b></i></div>`).join("")}</div>`;
+};
+
+function calendarGrid() {  // 12 months x 31 days, each day colored by its top tool
+  const end = parseDay(D.range[1]);
+  const first = isYear ? new Date(+D.label, 0, 1) : new Date(end.getFullYear(), end.getMonth() - 11, 1);
+  const max = Math.max(1, ...Object.values(D.daily).map(sum));
+  let html = "";
+  for (let m = 0; m < 12; m++) {
+    const ms = new Date(first.getFullYear(), first.getMonth() + m, 1);
+    const days = new Date(ms.getFullYear(), ms.getMonth() + 1, 0).getDate();
+    html += `<span class="cal-m">${MONTHS[ms.getMonth()]}</span>`;
+    for (let day = 1; day <= 31; day++) {
+      if (day > days) { html += `<i class="none"></i>`; continue; }
+      const k = dayKey(new Date(ms.getFullYear(), ms.getMonth(), day)), v = D.daily[k], n = sum(v);
+      if (!n) { html += "<i></i>"; continue; }
+      const topTool = Object.entries(v).sort((a, b) => b[1] - a[1])[0][0];
+      html += `<i style="background:${color(topTool)};opacity:${(.45 + .55 * Math.sqrt(n / max)).toFixed(2)}" title="${niceDate(k)}: ${n}"></i>`;
+    }
+  }
+  return `<div class="cal">${html}</div>`;
+}
+
+// The logo arc on the opening card: your most-used tool at the top, the rest alternating outward
+function arcHTML() {
+  const tools = D.tools.slice(0, 11), N = tools.length, mid = Math.floor((N - 1) / 2), R = 40;
+  const span = N > 1 ? Math.min(200, 36 * (N - 1)) : 0;
+  return tools.map((t, k) => {
+    const slot = mid + Math.ceil(k / 2) * (k % 2 ? 1 : -1);
+    const th = (90 + span / 2 - (N > 1 ? slot * span / (N - 1) : 0)) * Math.PI / 180;
+    const x = 50 + R * Math.cos(th), y = R * Math.sin(th);
+    return `<button class="arc-tile" data-tool="${t.key}" aria-label="${esc(t.name)} details"
+      style="left:${x.toFixed(2)}cqw;top:calc(52cqh - ${y.toFixed(2)}cqw);--rot:${((th * 180 / Math.PI - 90) * -.4).toFixed(1)}deg">
+      <span class="a" style="--d:${(.15 + k * .07).toFixed(2)}s">${sTile(t, "md")}</span></button>`;
+  }).join("");
+}
+
+function sheetHTML(t) {  // a tool's details, opened from its logo
+  const hrs = D.hours[t.key], ph = hrs.indexOf(Math.max(...hrs));
+  const facts = [
+    ["Go-to model", t.top_model && prettyModel(t.top_model)],
+    ["Top project", t.top_project],
+    ["Peak hour", Math.max(...hrs) ? hourLabel(ph) : null],
+    ["Busiest day", t.busiest_day && `${niceDate(t.busiest_day[0])} (${t.busiest_day[1]})`],
+    ["Go-to command", t.top_command],
+    ["Lines written", t.lines ? full(t.lines) : null],
+    ["Active", t.first && (t.first === t.last ? niceDate(t.first) : `${niceDate(t.first)} – ${niceDate(t.last)}`)],
+  ].filter(f => f[1]);
+  const stats = [[t.sessions_only ? "Sessions" : "Prompts", full(t.sessions_only ? t.sessions : t.prompts)],
+    [t.sessions_only ? "Days" : "Sessions", full(t.sessions_only ? t.active_days : t.sessions)],
+    ["Hours", fmtFns.hours(t.hours)], ["Tokens", t.tokens ? compact(t.tokens) : "–"]];
+  const rows = t.model_tokens.map(([m, n]) => ({ name: prettyModel(m), tool: null, n, color: t.color }));
+  return `<div class="sheet-card" role="dialog" aria-modal="true" aria-label="${esc(t.name)} details">
+    <button class="story-ic sheet-x" data-act="sheet-close" aria-label="Close">${ICON.close}</button>
+    <div class="sheet-head">${sTile(t, "md")}<div><p class="s-kick">${Math.round(activity(t) / allActivity * 100)}% of your activity</p><h2>${esc(t.name)}</h2></div></div>
+    <div class="sheet-stats">${stats.map(([l, v]) => `<div><b>${v}</b><span>${l}</span></div>`).join("")}</div>
+    <dl class="sheet-facts">${facts.map(([k, v]) => `<div><dt>${k}</dt><dd>${esc(v)}</dd></div>`).join("")}</dl>
+    ${rows.length ? `<p class="s-kick" style="margin:4cqw 0 2cqw">Tokens by model</p>${tokHTML(rows, false)}` : ""}
+  </div>`;
+}
+
+/* The shareable summary card */
 const summaryHTML = id => `<div class="sum" id="${id}">
   <div class="sum-art"><canvas width="${128 * 6}" height="${72 * 6}"></canvas></div>
   <div class="sum-cols">
@@ -195,21 +273,142 @@ const summaryHTML = id => `<div class="sum" id="${id}">
   </div>
   <div class="sum-stats">
     <div><p class="s-kick">${tot.prompts ? "Prompts" : "Sessions"}</p><b>${compact(tot.prompts || tot.sessions)}</b></div>
-    <div><p class="s-kick">Active hours</p><b>${fmtFns.hours(tot.hours)}</b></div>
+    <div><p class="s-kick">Hours</p><b>${fmtFns.hours(tot.hours)}</b></div>
+    <div><p class="s-kick">Tokens</p><b>${tot.tokens ? compact(tot.tokens) : "–"}</b></div>
   </div>
   <div class="sum-foot"><span>AI Recap</span><span>${esc(D.label)}</span></div>
 </div>`;
 
+/* ---------- the poster: a 1080x1920 image of your art and stats, drawn directly on a canvas ---------- */
+function logoImage(t) {  // a standalone SVG of one sprite logo, ready for drawImage
+  const sym = document.getElementById("logo-" + t.key), defs = document.querySelector("body > svg defs");
+  if (!sym) return Promise.resolve(null);
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${sym.getAttribute("viewBox")}" width="120" height="120">${defs ? defs.outerHTML : ""}${sym.innerHTML}</svg>`;
+  return new Promise(ok => {
+    const im = new Image();
+    im.onload = () => ok(im); im.onerror = () => ok(null);
+    im.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg);
+  });
+}
+
+async function poster() {
+  if (document.fonts && document.fonts.ready) await document.fonts.ready;
+  const W = 1080, H = 1920, M = 64, INK = "#0d0c10";
+  const c = document.createElement("canvas"); c.width = W; c.height = H;
+  const g = c.getContext("2d");
+  const font = (w, px, mono) => `${w} ${px}px ${mono ? '"IBM Plex Mono", monospace' : '"Figtree", sans-serif'}`;
+  const path = (x, y, w, h, r) => { g.beginPath(); if (g.roundRect) g.roundRect(x, y, w, h, r); else g.rect(x, y, w, h); };
+  const panel = (x, y, w, h, fill = "#fff", r = 28, sh = 10) => {
+    g.fillStyle = INK; path(x + sh, y + sh, w, h, r); g.fill();
+    g.fillStyle = fill; path(x, y, w, h, r); g.fill();
+    g.lineWidth = 6; g.strokeStyle = INK; path(x, y, w, h, r); g.stroke();
+  };
+  const fit = (s, max) => {
+    if (g.measureText(s).width <= max) return s;
+    while (s.length > 1 && g.measureText(s + "…").width > max) s = s.slice(0, -1);
+    return s + "…";
+  };
+  const text = (s, x, y, f, fill = INK, align = "left", max = W) => { g.font = f; g.fillStyle = fill; g.textAlign = align; g.fillText(fit(String(s), max), x, y); };
+
+  g.fillStyle = "#a7e5ee"; g.fillRect(0, 0, W, H);
+  text(`AI RECAP · ${D.label.toUpperCase()}`, M, 96, font(600, 28, true));
+  text("GENERATED LOCALLY", W - M, 96, font(600, 28, true), INK, "right");
+  text(isYear ? `Your ${D.label} in AI` : `Your ${period} in AI`, M, 210, font(900, 100), INK, "left", W - 2 * M);
+  g.font = font(800, 38);
+  const tag = D.archetype.title, tw = g.measureText(tag).width + 44;
+  g.fillStyle = INK; path(M, 240, tw, 62, 31); g.fill();
+  text(tag, M + 22, 284, font(800, 38), "#fff");
+
+  // the pixel art
+  let y = 336;
+  const artH = 460, artW = artH * 16 / 9;  // keep the art's own 16:9 shape
+  panel(M, y, W - 2 * M, artH + 40);
+  const art = document.createElement("canvas"); art.width = 128 * 7; art.height = 72 * 7;
+  pixelArt(art, 128, 72).draw(1);
+  g.imageSmoothingEnabled = false;
+  g.drawImage(art, (W - artW) / 2, y + 20, artW, artH);
+
+  // headline numbers
+  y += artH + 40 + 36;
+  const stats = [[tot.prompts ? "PROMPTS" : "SESSIONS", compact(tot.prompts || tot.sessions)], ["SESSIONS", full(tot.sessions)],
+    ["ACTIVE HOURS", fmtFns.hours(tot.hours)], ["TOKENS", tot.tokens ? compact(tot.tokens) : "–"]];
+  const sw = (W - 2 * M - 3 * 22) / 4;
+  stats.forEach(([l, v], i) => {
+    const x = M + i * (sw + 22);
+    panel(x, y, sw, 156, "#fff", 22, 8);
+    text(l, x + 20, y + 44, font(600, 20, true), INK, "left", sw - 40);
+    text(v, x + 20, y + 124, font(900, 60), INK, "left", sw - 40);
+  });
+
+  // tokens by model (or prompts by model when no tool reported tokens); at most 6 rows so the page always fits
+  y += 156 + 36;
+  const rows = tot.tokens ? tokenRows(5) : D.models.slice(0, 6).map(m => ({ name: prettyModel(m.name), tool: m.tool, n: m.count, color: color(m.tool) }));
+  const rowH = 70, ph = 92 + rows.length * rowH + 10;
+  panel(M, y, W - 2 * M, ph);
+  text(tot.tokens ? "TOKENS BY MODEL" : "PROMPTS BY MODEL", M + 34, y + 58, font(600, 26, true));
+  const maxN = Math.max(1, ...rows.map(r => r.n)), inner = W - 2 * M - 68;
+  rows.forEach((r, i) => {
+    const ry = y + 92 + i * rowH;
+    g.fillStyle = r.color; g.beginPath(); g.arc(M + 48, ry + 22, 13, 0, Math.PI * 2); g.fill();
+    g.lineWidth = 4; g.strokeStyle = INK; g.stroke();
+    g.font = font(800, 34); const nameMax = inner - 260;
+    const name = fit(r.name, nameMax); text(name, M + 76, ry + 34, font(800, 34), INK, "left", nameMax);
+    if (r.tool) { const nw = g.measureText(name).width; text(toolName(r.tool), M + 90 + nw, ry + 34, font(500, 22, true), "rgba(13,12,16,.55)", "left", Math.max(0, nameMax - nw - 14)); }
+    text(compact(r.n), W - M - 34, ry + 34, font(600, 30, true), INK, "right");
+    g.fillStyle = "rgba(13,12,16,.08)"; path(M + 34, ry + 48, inner, 14, 7); g.fill();
+    g.fillStyle = r.color; path(M + 34, ry + 48, Math.max(14, inner * r.n / maxN), 14, 7); g.fill();
+    g.lineWidth = 3; g.strokeStyle = INK; path(M + 34, ry + 48, inner, 14, 7); g.stroke();
+  });
+
+  // top tools with their logos
+  y += ph + 56;
+  text("TOP TOOLS", M, y, font(600, 26, true));
+  const tools = D.tools.slice(0, 6), imgs = await Promise.all(tools.map(logoImage));
+  const tile = 96, gap = (W - 2 * M - tools.length * tile) / Math.max(1, tools.length - 1);
+  tools.forEach((t, i) => {
+    const x = M + i * (tile + Math.min(gap, 70)), ty = y + 24;
+    g.shadowColor = t.color; g.shadowBlur = 28;
+    panel(x, ty, tile, tile, "#fff", 24, 6);
+    g.shadowBlur = 0;
+    if (imgs[i]) g.drawImage(imgs[i], x + 16, ty + 16, tile - 32, tile - 32);
+    else text(MONO[t.key] || t.name[0], x + tile / 2, ty + 64, font(900, 40), INK, "center");
+    text(`${Math.round(activity(t) / allActivity * 100)}%`, x + tile / 2, ty + tile + 40, font(600, 24, true), INK, "center");
+  });
+  text("Made with AI Recap · from logs on my own computer", W / 2, H - 36, font(500, 24, true), "rgba(13,12,16,.6)", "center");
+  return c;
+}
+
+async function savePoster(btn) {
+  const label = btn.textContent;
+  btn.textContent = "Rendering…"; btn.disabled = true;
+  try {
+    const c = await poster();
+    await new Promise(ok => c.toBlob(b => {
+      const url = URL.createObjectURL(b);
+      download(url, fileName("poster"));
+      setTimeout(() => URL.revokeObjectURL(url), 4000);
+      ok();
+    }, "image/png"));
+    btn.textContent = label;
+  } catch (err) {
+    btn.textContent = "Couldn't render";
+  }
+  btn.disabled = false;
+}
+
 /* ---------- the cards ---------- */
 function storyCards() {
   const cards = [], tools = D.tools, top = tools[0];
-  const all = tools.reduce((a, t) => a + activity(t), 0) || 1;
   const d = s => `style="--d:${s}s"`;
 
-  cards.push({ flat: "#a7e5ee", cls: "center", dur: 5000, html: () => `
-    <h1 class="s-title a">AI</h1><h1 class="s-title a" ${d(.1)}>Recap</h1><h1 class="s-title a" ${d(.2)}>${esc(D.label)}</h1>
-    <div class="s-logos a" ${d(.45)}>${tools.map(t => sTile(t)).join("")}</div>
-    <p class="s-hint a" ${d(.75)}>Tap to start</p>` });
+  cards.push({ fluid: TIERS[TIER][1], cls: "intro", dur: 7000, html: () => `
+    <div class="arc">${arcHTML()}</div>
+    <div class="intro-copy">
+      <p class="s-kick a">${isYear ? "Your year with AI" : "Your AI recap"}</p>
+      <h1 class="s-title a" style="--d:.1s">AI Recap ${esc(D.label)}</h1>
+      <p class="s-p a" ${d(.25)}><b>${plural(tools.length, "tool")}</b>, <b>${full(tot.prompts || tot.sessions)} ${tot.prompts ? "prompts" : "sessions"}</b> and <b>${plural(tot.active_days, "active day")}</b>${D.devices.length ? ` on ${D.devices.length} devices` : ""}.</p>
+      <p class="s-hint a" ${d(.6)}>Tap a logo to open it<br>Tap anywhere to start</p>
+    </div>` });
 
   if (tot.prompts) cards.push({ fluid: PAL.base, html: () => `
     <p class="s-kick a">${isYear ? `In ${esc(D.label)}` : `Over the ${esc(period)}`} you sent</p>
@@ -217,24 +416,40 @@ function storyCards() {
     <h2 class="s-h a" ${d(.2)}>prompts to your AI tools.</h2>
     <p class="s-p a" ${d(.35)}>About <b>${full(perDay)} a day</b> whenever you showed up, across <b>${plural(tot.sessions, "session")}</b>.</p>` });
 
+  if (tot.hours >= 1) cards.push({ flat: "#d8cbff", html: () => `
+    <p class="s-kick a">Time spent pairing with AI</p>
+    <p class="s-big a" style="--fs:30cqw;--d:.1s"><span data-count="${tot.hours}" data-fmt="hours">${fmtFns.hours(tot.hours)}</span><small>hrs</small></p>
+    <p class="s-p a" ${d(.25)}>That's <b>${(tot.hours / 8).toFixed(1).replace(/\.0$/, "")} full workdays</b> of back-and-forth. Only stretches where you or an agent were busy count.</p>
+    ${D.longest_session && D.longest_session.hours >= .5 ? `<div class="s-box a" ${d(.4)}><p class="s-kick">Longest session</p>
+      <p class="s-p"><b>${esc(D.longest_session.title || D.longest_session.project || "Untitled")}</b> in ${esc(toolName(D.longest_session.tool))}: ${D.longest_session.hours.toFixed(1)} hours on ${niceDate(D.longest_session.date)}.</p></div>` : ""}` });
+
   cards.push({ fluid: TIERS[TIER][1], html: () => `
     <p class="s-kick a">Your intensity</p>
     <h2 class="s-h a" style="margin-top:0;--d:.1s">You went <span class="hl">${TIERS[TIER][0]}</span>.</h2>
     <div class="tiers a" ${d(.25)}>${TIERS.map(([name, pal], i) => `<div class="tier ${i === TIER ? "me" : ""}" style="--g:${cssFluid(pal)}">${i === TIER ? "<em>You</em>" : ""}<span>${name}</span></div>`).join("")}</div>
-    <p class="s-p a" ${d(.4)}><b>${full(perDay)}</b> ${tot.prompts ? "prompts" : "sessions"}${tot.hours ? ` and <b>${(tot.hours / Math.max(1, tot.active_days)).toFixed(1)}</b> active hours` : ""} on an average active day. The backgrounds in this story move at your tier's speed.</p>
+    <p class="s-p a" ${d(.4)}><b>${full(perDay)}</b> ${tot.prompts ? "prompts" : "sessions"}${tot.hours ? ` and <b>${(tot.hours / Math.max(1, tot.active_days)).toFixed(1)}</b> active hours` : ""} on an average active day. The gradients in this recap move at your tier's pace.</p>
     <p class="s-note a" ${d(.5)}>Base: under 8 a day · Push: 8 to 20 · All-Out: 20+</p>` });
 
-  if (tools.length > 1) cards.push({ flat: "#d8cbff", dur: 8000, html: () => `
+  if (tools.length > 1) cards.push({ flat: "#c9e4ff", dur: 8000, html: () => `
     <p class="s-kick a">Your AI lineup</p>
     <h2 class="s-h a" style="margin-top:0;--d:.1s">${tools.length} tools in rotation.</h2>
-    <ol class="rank">${tools.slice(0, 6).map((t, i) => `<li class="a" ${d(.2 + i * .07)}><span class="n">${i + 1}</span>${sTile(t, "sm")}<span class="nm">${esc(t.name)}</span><span class="v">${Math.round(activity(t) / all * 100)}%</span></li>`).join("")}</ol>` });
+    <ol class="rank">${tools.slice(0, 7).map((t, i) => `<li class="a" ${d(.2 + i * .06)}><button class="rank-btn" data-tool="${t.key}" aria-label="${esc(t.name)} details">
+      <span class="n">${i + 1}</span>${sTile(t, "sm")}<span class="nm">${esc(t.name)}</span><span class="v">${Math.round(activity(t) / allActivity * 100)}%</span></button></li>`).join("")}</ol>
+    <p class="s-note a" ${d(.6)}>Tap a tool for its details.</p>` });
 
   cards.push({ fluid: toolPal(top.color), cls: "center", html: () => `
     <p class="s-kick a">Your #1 AI tool</p>
-    <div class="a" ${d(.1)}>${sTile(top, "xl")}</div>
+    <button class="tile-btn a" data-tool="${top.key}" aria-label="${esc(top.name)} details" ${d(.1)}>${sTile(top, "xl")}</button>
     <h2 class="s-h a" style="font-size:12cqw;--d:.2s">${esc(top.name)}</h2>
     <p class="s-p a" ${d(.3)}>${top.sessions_only ? `<b>${plural(top.sessions, "session")}</b>` : `<b>${full(top.prompts)}</b> prompts · <b>${full(top.sessions)}</b> sessions`}${top.hours >= 1 ? ` · <b>${fmtFns.hours(top.hours)}</b> hours` : ""}</p>
     ${top.top_model || top.top_project ? `<p class="s-p a" style="margin-top:1.2cqh;--d:.4s">${top.top_model ? `Mostly <b>${esc(prettyModel(top.top_model))}</b>` : ""}${top.top_model && top.top_project ? ", on " : top.top_project ? "Mostly on " : ""}${top.top_project ? `<b>${esc(top.top_project)}</b>` : ""}.</p>` : ""}` });
+
+  cards.push({ flat: "#fff3d6", dur: 8000, html: () => `
+    <p class="s-kick a">Your year, day by day</p>
+    <h2 class="s-h a" style="margin-top:0;--d:.1s">You showed up on ${plural(tot.active_days, "day")}.</h2>
+    <div class="s-box a" ${d(.25)}>${calendarGrid()}</div>
+    <div class="s-legend a" ${d(.35)}>${tools.slice(0, 6).map(t => `<span><i style="background:${t.color}"></i>${esc(t.name)}</span>`).join("")}</div>
+    ${D.busiest_day.date ? `<p class="s-p a" ${d(.45)}>Biggest day: <b>${longDate(D.busiest_day.date)}</b>, with <b>${full(D.busiest_day.count)}</b> ${tot.prompts ? "prompts" : "sessions"}.</p>` : ""}` });
 
   if (sum(sumHours)) {
     const max = Math.max(...sumHours), night = [22, 23, 0, 1, 2, 3].reduce((a, h) => a + sumHours[h], 0) / sum(sumHours);
@@ -252,32 +467,64 @@ function storyCards() {
     <h2 class="s-h a" ${d(.2)}>days in a row.</h2>
     <p class="s-p a" ${d(.35)}>${niceDate(D.streak.start)} to ${niceDate(D.streak.end)}, without missing a day.${D.streak.current > 1 ? ` You're on a <b>${D.streak.current}-day streak</b> right now.` : ""}</p>` });
 
-  if (tot.tokens) cards.push({ fluid: PAL.sun, html: () => `
+  if (tot.tokens) cards.push({ fluid: PAL.sun, dur: 9000, html: () => `
     <p class="s-kick a">Tokens processed</p>
-    <p class="s-big a" style="${fitBig(compact(tot.tokens))};--d:.1s"><span data-count="${tot.tokens}" data-fmt="compact">${compact(tot.tokens)}</span></p>
-    <p class="s-p a" ${d(.3)}>About <b>${compact(tot.tokens / 780000)}×</b> the length of <i>War and Peace</i>, read and reasoned over by your agents.</p>
-    ${tot.cost >= 1 ? `<p class="s-p a" ${d(.4)}>At API prices, Claude Code alone would have cost <b>$${full(tot.cost)}</b>.</p>` : ""}` });
+    <p class="s-big a" style="--fs:24cqw;--d:.1s"><span data-count="${tot.tokens}" data-fmt="compact">${compact(tot.tokens)}</span></p>
+    <p class="s-p a" style="margin-top:1.4cqh;--d:.2s">About <b>${compact(tot.tokens / 780000)}×</b> the length of <i>War and Peace</i>. Here's which models read it:</p>
+    ${tokHTML(tokenRows(5), true)}
+    ${tot.cost >= 1 ? `<p class="s-note a" ${d(.6)}>At API prices, Claude Code alone would have cost $${full(tot.cost)}.</p>` : ""}` });
 
   if (D.models.length) cards.push({ flat: "#ffa8c8", dur: 8000, html: () => `
     <p class="s-kick a">Your top models</p>
-    <ol class="rank">${D.models.slice(0, 5).map((m, i) => `<li class="a" ${d(.1 + i * .07)}><span class="n">${i + 1}</span><i class="dotc" style="--c:${color(m.tool)}"></i><span class="nm">${esc(prettyModel(m.name))}</span><span class="v">${compact(m.count)}</span></li>`).join("")}</ol>
-    <p class="s-note a" ${d(.5)}>Ranked by how many of your prompts each one answered.</p>` });
+    <ol class="rank">${D.models.slice(0, 6).map((m, i) => `<li class="a" ${d(.1 + i * .07)}><span class="n">${i + 1}</span><i class="dotc" style="--c:${color(m.tool)}"></i><span class="nm">${esc(prettyModel(m.name))}<em>${esc(toolName(m.tool))}</em></span><span class="v">${compact(m.count)}</span></li>`).join("")}</ol>
+    <p class="s-note a" ${d(.55)}>Ranked by how many of your prompts each one answered.</p>` });
 
-  if (D.projects.length) cards.push({ flat: "#c8f36a", dur: 8000, html: () => `
+  {
+    const order = ["edit", "read", "shell", "search", "web", "mcp", "agents", "plan"];
+    const acts = order.filter(k => tot.actions[k]).slice(0, tot.lines ? 5 : 6);
+    if (acts.length || tot.lines) cards.push({ flat: "#c8f36a", html: () => `
+      <p class="s-kick a">What your agents did</p>
+      <h2 class="s-h a" style="margin-top:0;--d:.1s">${compact(sum(tot.actions))} actions, zero complaints.</h2>
+      <div class="s-grid">
+        ${tot.lines ? `<div class="s-box a" ${d(.2)}><b>${compact(tot.lines)}</b><span>Lines of code written</span></div>` : ""}
+        ${acts.map((k, i) => `<div class="s-box a" ${d(.25 + i * .05)}><b>${compact(tot.actions[k])}</b><span>${esc(D.action_labels[k])}</span></div>`).join("")}
+      </div>
+      ${D.commands.length ? `<p class="s-p a" ${d(.55)}>Go-to command: <b class="mono">${esc(D.commands[0][0])}</b>, run ${full(D.commands[0][1])} times.</p>` : ""}` });
+  }
+
+  if (D.projects.length) cards.push({ flat: "#b9f2dc", dur: 8000, html: () => `
     <p class="s-kick a">Where the work went</p>
     <ol class="rank">${D.projects.slice(0, 5).map((p, i) => `<li class="a" ${d(.1 + i * .07)}><span class="n">${i + 1}</span><i></i><span class="nm">${esc(p.name)}</span><span class="v">${plural(p.sessions, "session")}</span></li>`).join("")}</ol>` });
 
+  if (D.words.length > 5) {
+    const words = D.words.slice(0, 20), max = words[0][1], min = words[words.length - 1][1], tk = D.talk;
+    const shuffled = words.slice().sort((a, b) => a[0].localeCompare(b[0]));
+    cards.push({ flat: "#ffd3b0", html: () => `
+      <p class="s-kick a">In your own words</p>
+      <h2 class="s-h a" style="margin-top:0;--d:.1s">You said “${esc(words[0][0])}” ${full(words[0][1])} times.</h2>
+      <div class="s-cloud a" ${d(.25)}>${shuffled.map(([w, n]) => { const t = (n - min) / Math.max(1, max - min); return `<span style="font-size:${(3.6 + t * 6.4).toFixed(1)}cqw;opacity:${(.5 + t * .5).toFixed(2)}">${esc(w)}</span>`; }).join("")}</div>
+      <div class="s-grid three">
+        ${tk.avg_chars ? `<div class="s-box a" ${d(.4)}><b>${full(tk.avg_chars)}</b><span>Characters in a typical prompt</span></div>` : ""}
+        ${tk.please ? `<div class="s-box a" ${d(.45)}><b>${full(tk.please)}</b><span>Times you said please</span></div>` : ""}
+        ${tk.continue ? `<div class="s-box a" ${d(.5)}><b>${full(tk.continue)}</b><span>Prompts that just said “continue”</span></div>` : ""}
+      </div>` });
+  }
+
+  if (D.devices.length) cards.push({ flat: "#e3d8ff", html: () => `
+    <p class="s-kick a">Across your devices</p>
+    <h2 class="s-h a" style="margin-top:0;--d:.1s">${D.devices.length} computers, one recap.</h2>
+    <ol class="rank">${D.devices.map((dv, i) => `<li class="a" ${d(.2 + i * .08)}><span class="n">${i + 1}</span><i></i><span class="nm">${esc(dv.name)}<em>${dv.tools.map(toolName).map(esc).join(", ")}</em></span><span class="v">${compact(dv.prompts)}</span></li>`).join("")}</ol>` });
+
   let art = null;
   cards.push({ flat: "#ffffff", cls: "paper", dur: 8000, html: () => `
-    <canvas class="px" width="${72 * 6}" height="${128 * 6}" aria-label="Pixel art made from your year"></canvas>
+    <canvas class="px" width="${72 * 6}" height="${128 * 6}" role="img" aria-label="Pixel art made from your year"></canvas>
     <div class="px-cap a" ${d(.6)}>
       <p class="s-kick">Your year in pixels</p>
       <p class="s-p">Each stroke is one of your tools, sized by how much you used it. Nobody else gets this exact picture.</p>
       <div class="px-legend">${tools.slice(0, 6).map(t => `<span><i style="--c:${t.color}"></i>${esc(t.name)}</span>`).join("")}</div>
-      <button class="story-btn sm" data-act="saveart">Save art</button>
+      <button class="story-btn sm" data-act="poster">Save art</button>
     </div>`,
-    after: el => { art = pixelArt(el.querySelector(".px"), 72, 128, [.22, .52]); art.reveal(); },  // keep clear of the caption
-    saveArt: () => art && download(art.png(), fileName("pixels")) });
+    after: el => { art = pixelArt(el.querySelector(".px"), 72, 128, [.22, .52]); art.reveal(); } });
 
   cards.push({ fluid: PAL.allout, cls: "center", html: () => `
     <p class="s-kick a">Your AI coding personality</p>
@@ -287,46 +534,51 @@ function storyCards() {
 
   cards.push({ flat: "#a7e5ee", cls: "sumcard", dur: 12000, html: () => `
     <div class="a">${summaryHTML("storySummary")}</div>
-    <div class="story-actions a" ${d(.3)}><button class="story-btn" data-act="save">Save image</button><button class="story-btn ghost" data-act="details">Full breakdown</button></div>`,
+    <div class="story-actions a" ${d(.3)}><button class="story-btn" data-act="poster">Save poster</button><button class="story-btn ghost" data-act="replay">Replay</button></div>
+    <p class="s-note a" style="text-align:center;--d:.4s">The poster adds tokens by model and your top tools.</p>`,
     after: el => pixelArt(el.querySelector(".sum-art canvas"), 128, 72).draw(1) });
 
   return cards.map(c => ({ dur: 6500, ...c }));
 }
 
-/* ---------- the player ---------- */
+/* ---------- the player: the recap is one full-page story ---------- */
 const Story = (() => {
-  const svg = d => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>`;
-  const ICON = { pause: svg("M8 5v14M16 5v14"), play: svg("M7 5l12 7-12 7z"), close: svg("M6 6l12 12M18 6L6 18"),
-    prev: svg("M15 5l-7 7 7 7"), next: svg("M9 5l7 7-7 7") };
-  const root = document.createElement("div");
-  root.className = "story"; root.hidden = true;
-  root.setAttribute("role", "dialog"); root.setAttribute("aria-modal", "true"); root.setAttribute("aria-label", `AI Recap ${D.label} story`);
-  root.innerHTML = `<div class="story-wrap">
-    <button class="story-step" data-act="prev" aria-label="Previous card">${ICON.prev}</button>
-    <div class="story-frame" tabindex="-1">
-      <canvas class="story-bg" aria-hidden="true"></canvas>
-      <div class="story-flat"></div>
-      <div class="story-bars" aria-hidden="true"></div>
-      <div class="story-top"><span>AI Recap · ${esc(D.label)}</span><span class="ctl">
-        <button class="story-ic" data-act="pause" aria-label="Pause">${ICON.pause}</button>
-        <button class="story-ic" data-act="close" aria-label="Close story">${ICON.close}</button></span></div>
-      <div class="story-stage" aria-live="polite"></div>
+  const root = document.createElement("main");
+  root.className = "story";
+  root.setAttribute("aria-label", `AI Recap ${D.label}`);
+  root.innerHTML = `
+    <canvas class="story-bg" aria-hidden="true"></canvas>
+    <div class="story-flat" aria-hidden="true"></div>
+    <div class="story-wrap">
+      <button class="story-step" data-act="prev" aria-label="Previous card">${ICON.prev}</button>
+      <div class="story-frame" tabindex="-1">
+        <div class="story-bars" aria-hidden="true"></div>
+        <div class="story-top"><span>AI Recap · ${esc(D.label)}</span><span class="ctl">
+          <button class="story-ic" data-act="pause" aria-label="Pause">${ICON.pause}</button></span></div>
+        <div class="story-stage" aria-live="polite"></div>
+        <div class="sheet" hidden></div>
+      </div>
+      <button class="story-step" data-act="next" aria-label="Next card">${ICON.next}</button>
     </div>
-    <button class="story-step" data-act="next" aria-label="Next card">${ICON.next}</button>
-  </div>`;
+    <p class="story-hint">← → to move · space to pause · tap a logo for details</p>`;
   document.body.appendChild(root);
-  const frame = root.querySelector(".story-frame"), stage = root.querySelector(".story-stage");
+  const frame = root.querySelector(".story-frame"), stage = root.querySelector(".story-stage"), sheet = root.querySelector(".sheet");
   const bars = root.querySelector(".story-bars"), flat = root.querySelector(".story-flat"), bg = root.querySelector(".story-bg");
   const pauseBtn = root.querySelector('[data-act="pause"]');
   const [prevBtn, nextBtn] = root.querySelectorAll(".story-step");
-  let cards = null, idx = 0, elapsed = 0, userPaused = false, held = false, raf = 0, last = 0, opener = null, fl;
+  const cards = storyCards();
+  bars.innerHTML = cards.map(() => "<i><b></b></i>").join("");
+  const fl = fluid(bg, .35);
+  let idx = 0, elapsed = 0, userPaused = false, held = false, sheetFor = null, last = 0;
 
   function show(i) {
     idx = Math.max(0, Math.min(cards.length - 1, i));
     elapsed = 0;
+    closeSheet();
     const c = cards[idx];
     flat.style.setProperty("--flat", c.flat || "transparent");
     flat.classList.toggle("show", !!c.flat);
+    document.querySelector('meta[name="theme-color"]').content = c.flat || c.fluid[0];
     if (c.fluid) {
       if (fl) { fl.set(c.fluid, AMP); if (reduce) fl.frame(0, 1e4); } else bg.style.background = cssFluid(c.fluid);
     }
@@ -336,6 +588,7 @@ const Story = (() => {
     [...bars.children].forEach((b, j) => { b.firstElementChild.style.transform = `scaleX(${j < idx ? 1 : 0})`; });
     prevBtn.disabled = idx === 0;
     nextBtn.disabled = idx === cards.length - 1;
+    history.replaceState(null, "", idx ? `#${idx}` : location.pathname + location.search);
   }
   const next = () => { if (idx < cards.length - 1) show(idx + 1); };
   const prev = () => show(idx - 1);
@@ -343,14 +596,14 @@ const Story = (() => {
   function loop(now) {
     const dt = Math.min(64, now - (last || now)); last = now;
     const c = cards[idx];
-    if (!userPaused && !held && !reduce) {
+    if (!userPaused && !held && !sheetFor && !reduce) {
       elapsed += dt;
-      if (elapsed >= c.dur) { if (idx < cards.length - 1) { show(idx + 1); } else elapsed = c.dur; }
+      if (elapsed >= c.dur) { if (idx < cards.length - 1) show(idx + 1); else elapsed = c.dur; }
     }
     const bar = bars.children[idx]?.firstElementChild;
     if (bar) bar.style.transform = `scaleX(${reduce ? 1 : Math.min(1, elapsed / cards[idx].dur)})`;
     if (fl && !reduce && !cards[idx].flat) fl.frame(now / 1000, dt);
-    raf = requestAnimationFrame(loop);
+    requestAnimationFrame(loop);
   }
 
   function setPaused(p) {
@@ -359,40 +612,30 @@ const Story = (() => {
     pauseBtn.setAttribute("aria-label", p ? "Play" : "Pause");
   }
 
-  function open(i = 0) {
-    if (!cards) {
-      cards = storyCards();
-      bars.innerHTML = cards.map(() => "<i><b></b></i>").join("");
-      fl = fluid(bg);
-    }
-    opener = document.activeElement;
-    root.hidden = false;
-    document.body.classList.add("story-open");  // the page's own gradient pauses underneath
-    setPaused(false);
-    show(i);
-    if (fl) fl.frame(performance.now() / 1000, 1e4);
-    requestAnimationFrame(() => root.classList.add("open"));
-    frame.focus({ preventScroll: true });
-    if (!raf) { last = 0; raf = requestAnimationFrame(loop); }
+  function openSheet(key) {
+    if (!T[key]) return;
+    sheetFor = key;
+    sheet.innerHTML = sheetHTML(T[key]);
+    sheet.hidden = false;
+    sheet.querySelector(".sheet-x").focus({ preventScroll: true });
   }
-
-  function close() {
-    root.classList.remove("open");
-    document.body.classList.remove("story-open");
-    cancelAnimationFrame(raf); raf = 0;
-    setTimeout(() => { root.hidden = true; }, 350);
-    opener?.focus?.({ preventScroll: true });
+  function closeSheet() {
+    if (!sheetFor) return;
+    sheetFor = null;
+    sheet.hidden = true; sheet.innerHTML = "";
+    frame.focus({ preventScroll: true });
   }
 
   // Tap the left third to go back, anywhere else to go forward; press and hold to pause.
   let holdTimer = 0, wasHeld = false;
+  const ignore = e => e.target.closest("button, .sheet");
   frame.addEventListener("pointerdown", e => {
-    if (e.target.closest("button")) return;
+    if (ignore(e)) return;
     wasHeld = false;
     holdTimer = setTimeout(() => { held = wasHeld = true; }, 220);
   });
   frame.addEventListener("pointerup", e => {
-    if (e.target.closest("button")) return;
+    if (ignore(e)) return;
     clearTimeout(holdTimer); held = false;
     if (wasHeld) return;
     const r = frame.getBoundingClientRect();
@@ -402,37 +645,38 @@ const Story = (() => {
   frame.addEventListener("contextmenu", e => e.preventDefault());
 
   root.addEventListener("click", e => {
+    if (e.target === sheet) return closeSheet();  // tap outside the sheet's card
+    const tool = e.target.closest("[data-tool]");
+    if (tool) return openSheet(tool.dataset.tool);
     const btn = e.target.closest("[data-act]");
-    if (!btn) { if (e.target === root || e.target.classList.contains("story-wrap")) close(); return; }
+    if (!btn) return;
     const act = btn.dataset.act;
-    if (act === "close") close();
     if (act === "pause") setPaused(!userPaused);
     if (act === "prev") prev();
     if (act === "next") next();
-    if (act === "saveart") cards[idx].saveArt?.();
-    if (act === "save") { setPaused(true); saveImage(document.getElementById("storySummary"), btn, "story"); }
-    if (act === "details") { close(); secs[1]?.scrollIntoView(); }
+    if (act === "sheet-close") closeSheet();
+    if (act === "replay") { setPaused(false); show(0); }
+    if (act === "poster") { setPaused(true); savePoster(btn); }
   });
 
   addEventListener("keydown", e => {
-    if (root.hidden) return;
-    if (e.key === "Tab") {  // keep focus inside the dialog
-      const f = [...root.querySelectorAll("button:not([disabled])")].filter(b => b.offsetParent);
-      if (!f.length) return;
-      if (e.shiftKey && (document.activeElement === f[0] || document.activeElement === frame)) { e.preventDefault(); f[f.length - 1].focus(); }
-      else if (!e.shiftKey && document.activeElement === f[f.length - 1]) { e.preventDefault(); f[0].focus(); }
+    if (sheetFor) {
+      if (e.key === "Escape") { e.preventDefault(); closeSheet(); }
       return;
     }
     const onButton = e.target.closest?.("button");
-    if (e.key === "Escape") close();
-    else if (e.key === "ArrowRight") next();
-    else if (e.key === "ArrowLeft") prev();
+    if (e.key === "ArrowRight" || e.key === "PageDown") next();
+    else if (e.key === "ArrowLeft" || e.key === "PageUp") prev();
+    else if (e.key === "Home") show(0);
+    else if (e.key === "End") show(cards.length - 1);
     else if (e.key === " " && !onButton) setPaused(!userPaused);
-    else if (!["ArrowDown", "ArrowUp", "PageDown", "PageUp", " "].includes(e.key)) return;
-    e.preventDefault(); e.stopImmediatePropagation();  // don't scroll the page underneath
-  }, true);
+    else return;
+    e.preventDefault();
+  });
 
-  const deepLink = location.hash.match(/^#story(?:-(\d+))?$/);
-  if (deepLink) requestAnimationFrame(() => open(+(deepLink[1] || 0)));
-  return { open, close };
+  const start = location.hash.match(/^#(?:story-)?(\d+)$/);
+  show(start ? +start[1] : 0);
+  if (fl) fl.frame(performance.now() / 1000, 1e4);
+  requestAnimationFrame(loop);
+  return { show, openSheet };
 })();

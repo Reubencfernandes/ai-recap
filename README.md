@@ -1,8 +1,8 @@
 # AI Recap
 
-**Your year of AI coding, wrapped.** AI Recap reads the logs that Claude Code, Codex, Cursor, Copilot and a dozen other coding agents already keep on your computer, and turns them into a scrollable, shareable year-in-review page.
+**Your year of AI coding, wrapped.** AI Recap reads the logs that Claude Code, Codex, Cursor, Copilot and a dozen other coding agents already keep on your computer, and turns them into a tap-through year-in-review story, plus a poster you can share.
 
-![Intro slide](docs/intro.png)
+![The opening card](docs/intro.png)
 
 - **Runs locally.** It opens your tools' logs read-only, writes one HTML file, and uploads nothing.
 - **Zero dependencies.** One Python file, standard library only. Python 3.8+ on Windows, macOS or Linux.
@@ -24,41 +24,36 @@ python ai_recap.py --demo
 
 ## What's inside
 
-The whole recap looks like a poster: flat pastel sections alternate with live fluid gradients, the type is big and black, and panels are white with hard shadows. The gradients move faster and wilder the more you used AI (Base, Push or All-Out).
+The recap is a story of vertical cards that fills the window. Tap or use the arrow keys to move, and hold or press space to pause. Flat pastel cards alternate with live fluid gradients, and the gradients move faster and wilder the more you used AI (Base, Push or All-Out). On a phone it fills the screen.
 
-**The opening:** an arc of glowing app-icon tiles with each tool's real logo, your most-used tool at the top. Tap a logo to swing it to the top. The background takes on that tool's colors, and you see its story: prompts, sessions, hours, go-to model, top project, peak hour and busiest day.
-
-**Story mode:** a tap-through recap in vertical cards, like a year-end story. Tap or use the arrow keys to move, hold or press space to pause, and Esc to close. "Your year in pixels" draws dithered art from your numbers that you can save as a PNG. The last card is a summary you can share.
+**It opens on your tools:** an arc of app-icon tiles with each tool's real logo, your most-used tool at the top. Tap a logo (or any tool in the lineup) to open its details: prompts, sessions, hours, tokens, go-to model, top project, peak hour, busiest day, and tokens by model.
 
 <p>
-  <img src="docs/story-prompts.png" width="190" alt="Prompts card">
-  <img src="docs/story-intensity.png" width="190" alt="Intensity card">
-  <img src="docs/story-lineup.png" width="190" alt="Lineup card">
-  <img src="docs/story-pixels.png" width="190" alt="Pixel art card">
-  <img src="docs/story-summary.png" width="190" alt="Summary card">
+  <img src="docs/card-tokens.png" width="190" alt="Tokens by model">
+  <img src="docs/card-tool.png" width="190" alt="A tool's details">
+  <img src="docs/card-calendar.png" width="190" alt="Calendar">
+  <img src="docs/card-pixels.png" width="190" alt="Your year in pixels">
+  <img src="docs/card-summary.png" width="190" alt="Summary">
 </p>
 
-**The full breakdown:** scroll down for the detailed sections.
-
-| | |
-|---|---|
-| ![Lineup](docs/lineup.png) | ![Calendar](docs/calendar.png) |
-| ![Clock](docs/clock.png) | ![Intensity](docs/intensity.png) |
-| ![Pixel art](docs/pixels.png) | ![Share card](docs/card.png) |
-
-Your recap covers:
+**The cards cover:**
 
 - prompts, sessions and active hours
-- your lineup of tools and a per-device breakdown
-- a calendar heatmap colored by your top tool each day
-- your longest streak, peak hour and busiest weekday
-- tokens processed and API-equivalent cost
-- a ranking of the models you used
-- what your agents did: edits, file reads, shell commands and your go-to command
+- your intensity tier
+- your lineup of tools and devices
+- a calendar colored by each day's top tool
+- your peak hour, busiest weekday and longest streak
+- tokens processed and which models consumed them
+- your top models
+- what your agents did: lines written, edits, file reads, shell commands and your go-to command
 - top projects
-- the words you use most, and how often you say please
+- the words you use most
 - a coding personality
-- a share card you can save as a PNG
+- "Your year in pixels", dithered art generated from your numbers
+
+**Save art / Save poster** draws a 1080×1920 image you can post. It has your pixel art, your totals, **tokens consumed by each model**, and your top tools with their logos. It's drawn on a canvas in your browser, with no upload and no third-party script.
+
+<img src="docs/poster.png" width="360" alt="The shareable poster">
 
 ## Supported tools
 
@@ -116,22 +111,22 @@ The default period is the current calendar year.
 - Databases are opened with SQLite's read-only mode. Nothing is modified.
 - The generated page contains project names, your longest session's title, the words you use most and usage stats. It does **not** contain your prompts. Snapshots *do* include prompt text, so the words can be recounted when merging. Treat snapshots like private files.
 - `recap.html`, snapshots and stats files are in `.gitignore`.
-- The page loads fonts from Google Fonts. "Save image" loads html2canvas from cdnjs when you click it. Tool logos are bundled into the page.
+- The page loads fonts from Google Fonts. Everything else, including tool logos and the poster renderer, is inside the file.
 
 ## How numbers are counted
 
 - **Prompts** are messages you typed. Tool results, background notifications, automation heartbeats and auto-review threads are excluded.
 - **Active hours** add up the time between events in a session, but count at most 10 minutes for any single gap, so a session left open overnight doesn't count as hours of work.
 - **Models** are ranked by how many of your prompts each one answered.
-- **Tokens** include cache reads, so they are large. That's how much context your agents actually processed.
+- **Tokens** include cache reads, so they are large. That's how much context your agents actually processed. Each tool's tokens are credited to the model that used them. Claude Code and Gemini CLI log this per reply, while Codex, OpenCode and Crush log it per session. Cline-style extensions don't record the model, so their tokens show as "Model not recorded". Cursor, Copilot and Kiro don't log tokens at all.
 
 ## Project layout
 
 | File | What it does |
 |---|---|
 | `ai_recap.py` | Finds and reads each tool's logs, computes the stats, and writes the page |
-| `template.html` | The page: the logo arc and the scrolling sections |
-| `story.js`, `story.css` | Story mode, plus the shared visuals: the WebGL gradient, the pixel-art generator and the summary card |
+| `template.html` | The page shell and shared helpers |
+| `story.js`, `story.css` | The recap itself: the cards and player, the WebGL gradient, the pixel-art generator and the poster |
 | `logos.svg` | The tool logos as one SVG sprite |
 | `scripts/build_logos.py` | Rebuilds `logos.svg` from a pinned release of the logo set, keeping only safe drawing elements |
 

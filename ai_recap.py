@@ -152,6 +152,7 @@ class Tool:
         self.lines = 0
         self.cost = 0.0
         self.extra = collections.Counter()
+        self.model_tokens = collections.Counter()  # model -> tokens; "" when the tool doesn't say which model
         self.sessions_only = False  # True when a tool's logs expose sessions but not prompts
 
     def session(self, sid, ts=None, project=None, title=None):
@@ -291,12 +292,15 @@ def collect_claude(win):
                     seen.add(mid)
                     u = msg.get("usage") or {}
                     out = u.get("output_tokens") or 0
-                    t.tokens += (u.get("input_tokens") or 0) + (u.get("cache_creation_input_tokens") or 0) \
+                    n = (u.get("input_tokens") or 0) + (u.get("cache_creation_input_tokens") or 0) \
                         + (u.get("cache_read_input_tokens") or 0) + out
+                    t.tokens += n
                     t.output_tokens += out
                     model = msg.get("model")
-                    if model and not model.startswith("<") and not sub:
-                        t.reply_model(sid, model)
+                    if model and not model.startswith("<"):
+                        t.model_tokens[model] += n
+                        if not sub:
+                            t.reply_model(sid, model)
     for sid, title in t.extra.pop("_titles", {}).items():
         if sid in t.sessions and not t.sessions[sid]["title"]:
             t.sessions[sid]["title"] = title
@@ -351,6 +355,7 @@ def collect_codex(win):
             t.session(tid, created, project_name(cwd), title)
         threads[tid] = (model, is_sub)
         t.tokens += tokens or 0
+        t.model_tokens[model or ""] += tokens or 0
     con.close()
 
     hist = _latest(root, "thread_history_*.sqlite")
@@ -553,6 +558,12 @@ def collect_gemini(win, key="gemini", root=HOME / ".gemini" / "tmp"):
                 t.session(sid, ts)
                 if m.get("model"):
                     t.reply_model(sid, m["model"])
+                tk = m.get("tokens")
+                if isinstance(tk, dict):
+                    n = tk.get("total") or sum(v for k, v in tk.items() if isinstance(v, (int, float)))
+                    t.tokens += n
+                    t.output_tokens += tk.get("output") or 0
+                    t.model_tokens[m.get("model") or ""] += n
                 for tc in m.get("toolCalls") or []:
                     cat = cursor_category(tc.get("name") or "")
                     if cat:
@@ -709,8 +720,9 @@ def collect_opencode(win):
         con = ro_connect(db)
         cols = {r[1] for r in con.execute("PRAGMA table_info(session)")}
         tok = [c for c in ("tokens_input", "tokens_output", "tokens_reasoning", "tokens_cache_read", "tokens_cache_write") if c in cols]
+        model_col = "model" if "model" in cols else "NULL"
         for row in con.execute(f"SELECT id, parent_id, directory, title, time_created, cost, tokens_output, "
-                               f"{' + '.join(tok) or 0} FROM session"):
+                               f"{' + '.join(tok) or 0}, {model_col} FROM session"):
             sessions.append(row)
         msgs = con.execute("SELECT session_id, id, time_created, data FROM message").fetchall()
         parts = con.execute("SELECT session_id, message_id, data FROM part").fetchall()
@@ -723,7 +735,7 @@ def collect_opencode(win):
             except ValueError:
                 continue
             sessions.append((d.get("id"), d.get("parentID"), d.get("directory"), d.get("title"),
-                             (d.get("time") or {}).get("created"), 0, 0, 0))
+                             (d.get("time") or {}).get("created"), 0, 0, 0, None))
         for f in st.glob("message/*/*.json"):
             try:
                 d = json.loads(f.read_text(encoding="utf-8"))
@@ -737,7 +749,7 @@ def collect_opencode(win):
                 continue
             parts.append((d.get("sessionID"), d.get("messageID"), json.dumps(d)))
     keep = {}
-    for sid, parent, directory, title, created, cost, out, total in sessions:
+    for sid, parent, directory, title, created, cost, out, total, model in sessions:
         ts = to_seconds(created)
         if ts is None or ts not in win:
             continue
@@ -749,6 +761,11 @@ def collect_opencode(win):
         t.tokens += total or 0
         t.output_tokens += out or 0
         t.cost += cost or 0
+        try:
+            model = json.loads(model).get("id") if model else None
+        except (ValueError, AttributeError):
+            model = None
+        t.model_tokens[model_basename(model) or ""] += total or 0
     texts = collections.defaultdict(list)
     for sid, mid, raw in parts:
         if sid not in keep:
@@ -873,7 +890,9 @@ def cline_tasks(key, ext_id, win):
                         u = json.loads(text)
                     except ValueError:
                         continue
-                    t.tokens += sum(u.get(k) or 0 for k in ("tokensIn", "tokensOut", "cacheWrites", "cacheReads"))
+                    n = sum(u.get(k) or 0 for k in ("tokensIn", "tokensOut", "cacheWrites", "cacheReads"))
+                    t.tokens += n
+                    t.model_tokens[""] += n
                     t.output_tokens += u.get("tokensOut") or 0
                     t.cost += u.get("cost") or 0
                 elif ask == "tool":
@@ -1025,6 +1044,7 @@ def collect_aider(win):
 
 def collect_crush(win):
     t = Tool("crush")
+    session_tokens, session_model = {}, {}
     for d in project_dirs():
         db = d / ".crush" / "crush.db"
         if not db.is_file():
@@ -1039,6 +1059,7 @@ def collect_crush(win):
                     t.tokens += (pt or 0) + (ct or 0)
                     t.output_tokens += ct or 0
                     t.cost += cost or 0
+                    session_tokens[f"{d}:{sid}"] = (pt or 0) + (ct or 0)
             for sid, role, parts, model, created in con.execute(
                     "SELECT session_id, role, parts, model, created_at FROM messages"):
                 ts, key = to_seconds(created), f"{d}:{sid}"
@@ -1052,9 +1073,13 @@ def collect_crush(win):
                     t.prompt(key, ts, text, model_basename(model))
                 else:
                     t.session(key, ts)
+                    if model:
+                        session_model.setdefault(key, model_basename(model))
         except sqlite3.Error:
             pass
         con.close()
+    for key, n in session_tokens.items():
+        t.model_tokens[session_model.get(key, "")] += n
     return t if t.sessions else None
 
 
@@ -1077,6 +1102,7 @@ def tool_to_dict(t):
         "key": t.key, "sessions_only": t.sessions_only,
         "prompts": [[ts, (text or "")[:4000]] for ts, text in t.prompts],
         "sessions": t.sessions, "models": t.models, "actions": t.actions, "commands": t.commands,
+        "model_tokens": t.model_tokens,
         "tokens": t.tokens, "output_tokens": t.output_tokens, "lines": t.lines, "cost": t.cost,
         "extra": {k: v for k, v in t.extra.items() if isinstance(v, int)},
     }
@@ -1087,7 +1113,7 @@ def tool_from_dict(d):
     t.sessions_only = d.get("sessions_only", False)
     t.prompts = [tuple(p) for p in d.get("prompts", [])]
     t.sessions = d.get("sessions", {})
-    for attr in ("models", "actions", "commands", "extra"):
+    for attr in ("models", "actions", "commands", "extra", "model_tokens"):
         setattr(t, attr, collections.Counter(d.get(attr, {})))
     for attr in ("tokens", "output_tokens", "lines", "cost"):
         setattr(t, attr, d.get(attr, 0))
@@ -1122,7 +1148,7 @@ def merge_devices(groups):
                 m.sessions_only = t.sessions_only
             m.prompts += t.prompts
             m.sessions.update({f"{device}:{sid}": s for sid, s in t.sessions.items()})
-            for attr in ("models", "actions", "commands", "extra"):
+            for attr in ("models", "actions", "commands", "extra", "model_tokens"):
                 getattr(m, attr).update(getattr(t, attr))
             for attr in ("tokens", "output_tokens", "lines", "cost"):
                 setattr(m, attr, getattr(m, attr) + getattr(t, attr))
@@ -1182,7 +1208,9 @@ def demo_devices(win, seed=7):
                                 t.actions[cat] += n
                                 if cat == "shell" and n:
                                     t.commands[rnd.choice(cmds)] += n
-                            t.tokens += rnd.randint(30_000, 400_000)
+                            n = rnd.randint(30_000, 400_000)
+                            t.tokens += n
+                            t.model_tokens[model or ""] += n
                             t.output_tokens += rnd.randint(500, 6000)
                             t.lines += rnd.randint(0, 40)
                 day += 86400
@@ -1312,6 +1340,7 @@ def build_stats(tools, win, label, devices=()):
             "top_project": tool_projects.most_common(1)[0][0] if tool_projects else None,
             "top_command": t.commands.most_common(1)[0][0] if t.commands else None,
             "busiest_day": [top_day[0][0].isoformat(), top_day[0][1]] if top_day else None,
+            "model_tokens": [[m, n] for m, n in t.model_tokens.most_common(6) if m and n],
         })
 
     active_days = sorted(daily)
@@ -1333,7 +1362,11 @@ def build_stats(tools, win, label, devices=()):
     busiest = max(daily.items(), key=lambda kv: sum(kv[1].values()), default=(None, {}))
     longest_session = max(sessions_out, key=lambda s: s["hours"], default=None)
     top_projects = sorted(projects.items(), key=lambda kv: -sum(kv[1]["by_tool"].values()))[:6]
-    models = sorted(({"name": m, "tool": t.key, "count": n} for t in tools for m, n in t.models.items()),
+    model_tokens = sorted(({"name": m, "tool": t.key, "tokens": n} for t in tools for m, n in t.model_tokens.items() if m and n),
+                          key=lambda m: -m["tokens"])
+    unattributed = sum(t.tokens for t in tools) - sum(m["tokens"] for m in model_tokens)
+    models = sorted(({"name": m, "tool": t.key, "count": n, "tokens": t.model_tokens.get(m, 0)}
+                     for t in tools for m, n in t.models.items()),
                     key=lambda m: -m["count"])[:8]
     sum_hours = [sum(hours[k][h] for k in keys) for h in range(24)]
     sum_week = [sum(weekdays[k][d] for k in keys) for d in range(7)]
@@ -1363,6 +1396,8 @@ def build_stats(tools, win, label, devices=()):
         "projects": [{"name": n, "prompts": sum(p["by_tool"].values()), "sessions": p["sessions"],
                       "by_tool": dict(p["by_tool"])} for n, p in top_projects],
         "models": models,
+        "model_tokens": model_tokens[:12],
+        "unattributed_tokens": max(0, unattributed),
         "commands": commands.most_common(8),
         "words": words.most_common(28),
         "talk": {"please": please, "thanks": thanks, "continue": cont, "avg_chars": round(avg_len),
