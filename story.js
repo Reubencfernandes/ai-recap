@@ -427,7 +427,7 @@ function storyCards() {
   const cards = [], tools = D.tools, top = tools[0];
   const d = s => `style="--d:${s}s"`;
 
-  cards.push({ fluid: TIERS[TIER][1], cls: "intro", mq: `AI Recap ${D.label}`, html: () => `
+  cards.push({ fluid: TIERS[TIER][1], cls: "intro", html: () => `
     <div class="arc">${arcHTML()}</div>
     <div class="intro-copy">
       <p class="s-kick a">${isYear ? "Your year with AI" : "Your AI recap"}</p>
@@ -436,7 +436,7 @@ function storyCards() {
       <p class="s-hint a" ${d(.6)}>Tap a logo to open it<br>Scroll to start ↓</p>
     </div>` });
 
-  if (tot.prompts) cards.push({ fluid: PAL.base, mq: `${full(tot.prompts)} prompts`, html: () => `
+  if (tot.prompts) cards.push({ fluid: PAL.base, html: () => `
     <p class="s-kick a">${isYear ? `In ${esc(D.label)}` : `Over the ${esc(period)}`} you sent</p>
     <p class="s-big a" style="${fitBig(full(tot.prompts))};--d:.1s"><span data-count="${tot.prompts}" data-fmt="full">${full(tot.prompts)}</span></p>
     <h2 class="s-h a" ${d(.2)}>prompts to your AI tools.</h2>
@@ -450,7 +450,7 @@ function storyCards() {
       <p class="s-p"><b>${esc(D.longest_session.title || D.longest_session.project || "Untitled")}</b> in ${esc(toolName(D.longest_session.tool))}: ${D.longest_session.hours.toFixed(1)} hours on ${niceDate(D.longest_session.date)}.</p></div>` : ""}
     <button class="s-link a" data-sheet="time" style="--d:.5s">See your time in detail →</button>` });
 
-  cards.push({ fluid: TIERS[TIER][1], mq: TIERS[TIER][0], html: () => `
+  cards.push({ fluid: TIERS[TIER][1], html: () => `
     <p class="s-kick a">Your intensity</p>
     <h2 class="s-h a" style="margin-top:0;--d:.1s">You went <span class="hl">${TIERS[TIER][0]}</span>.</h2>
     <div class="tiers a" ${d(.25)}>${TIERS.map(([name, pal], i) => `<div class="tier ${i === TIER ? "me" : ""}" style="--g:${cssFluid(pal)}">${i === TIER ? "<em>You</em>" : ""}<span>${name}</span></div>`).join("")}</div>
@@ -464,7 +464,7 @@ function storyCards() {
       <span class="n">${i + 1}</span>${sTile(t, "sm")}<span class="nm">${esc(t.name)}</span><span class="v">${Math.round(activity(t) / allActivity * 100)}%</span></button></li>`).join("")}</ol>
     <p class="s-note a" ${d(.6)}>Tap a tool for its details.</p>` });
 
-  cards.push({ fluid: toolPal(top.color), cls: "center", mq: top.name, html: () => `
+  cards.push({ fluid: toolPal(top.color), cls: "center", html: () => `
     <p class="s-kick a">Your #1 AI tool</p>
     <button class="tile-btn a" data-tool="${top.key}" aria-label="${esc(top.name)} details" ${d(.1)}>${sTile(top, "xl")}</button>
     <h2 class="s-h a" style="font-size:12cqw;--d:.2s">${esc(top.name)}</h2>
@@ -490,13 +490,13 @@ function storyCards() {
       <button class="s-link a" data-sheet="time" style="--d:.45s">See your time in detail →</button>` });
   }
 
-  if (D.streak.longest > 1) cards.push({ fluid: PAL.candy, mq: `${D.streak.longest} days in a row`, html: () => `
+  if (D.streak.longest > 1) cards.push({ fluid: PAL.candy, html: () => `
     <p class="s-kick a">Longest streak</p>
     <p class="s-big a" style="--fs:44cqw;--d:.1s"><span data-count="${D.streak.longest}" data-fmt="full">${D.streak.longest}</span></p>
     <h2 class="s-h a" ${d(.2)}>days in a row.</h2>
     <p class="s-p a" ${d(.35)}>${niceDate(D.streak.start)} to ${niceDate(D.streak.end)}, without missing a day.${D.streak.current > 1 ? ` You're on a <b>${D.streak.current}-day streak</b> right now.` : ""}</p>` });
 
-  if (tot.tokens) cards.push({ fluid: PAL.sun, mq: `${compact(tot.tokens)} tokens`, html: () => `
+  if (tot.tokens) cards.push({ fluid: PAL.sun, html: () => `
     <p class="s-kick a">Tokens processed</p>
     <p class="s-big a" style="--fs:24cqw;--d:.1s"><span data-count="${tot.tokens}" data-fmt="compact">${compact(tot.tokens)}</span></p>
     <p class="s-p a" style="margin-top:1.4cqh;--d:.2s">About <b>${compact(tot.tokens / 780000)}×</b> the length of <i>War and Peace</i>. Here's which models read it:</p>
@@ -562,7 +562,7 @@ function storyCards() {
       art.reveal();
     } });
 
-  cards.push({ fluid: PAL.allout, cls: "center", mq: D.archetype.title, html: () => `
+  cards.push({ fluid: PAL.allout, cls: "center", html: () => `
     <p class="s-kick a">Your AI coding personality</p>
     <h1 class="s-title a" style="font-size:13cqw;--d:.1s">${esc(D.archetype.title)}</h1>
     <p class="s-p a" ${d(.3)}>${esc(D.archetype.blurb)}</p>
@@ -578,7 +578,8 @@ function storyCards() {
 }
 
 /* ---------- the page: every card is a full-screen section you scroll through ---------- */
-// Giant outlined words that drift past in the side areas of wide screens (hidden behind the column)
+// Giant outlined words that drift past in the side areas of wide screens on flat cards (hidden behind the column);
+// fluid cards keep their gradient clean
 const decoHTML = words => {
   const run = esc([].concat(words).join(" ✦ ") + " ✦ ").repeat(4);
   return `<div class="deco" aria-hidden="true">${[0, 1, 2].map(k => `<div class="mq mq-${k}"><div class="mq-track"><span>${run}</span><span>${run}</span></div></div>`).join("")}</div>`;
@@ -595,7 +596,7 @@ const Story = (() => {
     <div class="story-scroll" tabindex="-1">${cards.map((c, i) => `
       <section class="slide ${c.flat ? "flat" : "fluid"}" data-i="${i}" aria-label="Card ${i + 1} of ${cards.length}"
         style="${c.flat ? `--flat:${c.flat}` : `--fluidcss:${cssFluid(c.fluid)}`}">
-        ${c.bleed ? `<canvas class="px-full" role="img" aria-label="Pixel art made from your year"></canvas>` : c.mq ? decoHTML(c.mq) : ""}
+        ${c.bleed ? `<canvas class="px-full" role="img" aria-label="Pixel art made from your year"></canvas>` : c.mq && c.flat ? decoHTML(c.mq) : ""}
         <div class="story-frame"><div class="scard ${c.cls || ""}">${c.html()}</div></div>
       </section>`).join("")}</div>
     <nav class="story-bars" aria-label="Cards">${cards.map((_, i) => `<button data-go="${i}" aria-label="Go to card ${i + 1}"><b></b></button>`).join("")}</nav>
