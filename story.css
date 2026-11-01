@@ -57,16 +57,17 @@
 .hl { background: var(--ink-s); color: #fff; padding: 0 .16em; border-radius: .12em; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
 
 .s-logos { display: flex; flex-wrap: wrap; justify-content: center; gap: 2.6cqw; margin-top: 6cqh; max-width: 80cqw; }
+/* Logo tiles: white app icons with the brand logo, a thick outline and a glow in the tool's color */
 .s-tile {
-  width: 11cqw; height: 11cqw; border-radius: 27%; display: grid; place-items: center; flex: none; color: var(--fg, #fff);
-  background: linear-gradient(150deg, var(--c1) 0%, var(--c) 45%, var(--c2) 100%);
-  box-shadow: 0 0 4cqw var(--c), 0 1.4cqw 3cqw rgba(0,0,0,.18), inset 0 1px 0 rgba(255,255,255,.45);
+  width: 11cqw; height: 11cqw; border-radius: 27%; display: grid; place-items: center; flex: none; color: var(--ink-s);
+  background: #fff; border: .55cqw solid var(--ink-s);
+  box-shadow: 0 0 4cqw var(--c), .8cqw .8cqw 0 var(--ink-s);
 }
-.s-tile svg { width: 52%; height: 52%; fill: currentColor; }
-.s-tile .mono-mark { font: 800 3.8cqw/1 var(--display); letter-spacing: -.04em; }
-.s-tile.sm { width: 9cqw; height: 9cqw; box-shadow: 0 0 2.4cqw var(--c), inset 0 1px 0 rgba(255,255,255,.45); }
+.s-tile svg { width: 64%; height: 64%; fill: currentColor; }
+.s-tile .mono-mark { font: 900 3.8cqw/1 "Figtree", sans-serif; letter-spacing: -.04em; }
+.s-tile.sm { width: 9cqw; height: 9cqw; box-shadow: 0 0 2.4cqw var(--c), .6cqw .6cqw 0 var(--ink-s); }
 .s-tile.sm .mono-mark { font-size: 3.2cqw; }
-.s-tile.xl { width: 38cqw; height: 38cqw; margin-bottom: 2cqh; box-shadow: 0 0 16cqw var(--c), 0 4cqw 8cqw rgba(0,0,0,.22), inset 0 2px 0 rgba(255,255,255,.5); }
+.s-tile.xl { width: 38cqw; height: 38cqw; margin-bottom: 2cqh; border-width: 1cqw; box-shadow: 0 0 16cqw var(--c), 2cqw 2cqw 0 var(--ink-s); }
 .s-tile.xl .mono-mark { font-size: 13cqw; }
 
 .rank { list-style: none; margin: 4cqh 0 0; padding: 0; display: grid; gap: 2.3cqh; }

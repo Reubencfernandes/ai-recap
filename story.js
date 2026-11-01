@@ -26,7 +26,7 @@ const sTile = (t, cls = "") => `<span class="s-tile ${cls}" style="--c:${t.color
 const fitBig = s => `--fs:${Math.min(32, 150 / String(s).length).toFixed(1)}cqw`;
 
 /* Fluid gradient: domain-warped noise, after "Base / Push / All-Out" intensity cards. */
-function fluid(canvas) {
+function fluid(canvas, res = .5) {  // res: render scale; smooth gradients don't need full resolution
   const gl = canvas.getContext("webgl", { antialias: false, depth: false, alpha: false });
   if (!gl) return null;
   const vs = "attribute vec2 p; void main() { gl_Position = vec4(p, 0., 1.); }";
@@ -81,7 +81,7 @@ function fluid(canvas) {
       const k = 1 - Math.exp(-dt / 260);
       cur.forEach((c, i) => c.forEach((v, j) => { c[j] = v + (tgt[i][j] - v) * k; }));
       amp += (ampT - amp) * k;
-      const s = Math.min(devicePixelRatio || 1, 2) * .5;  // smooth gradients don't need full resolution
+      const s = Math.min(devicePixelRatio || 1, 2) * res;
       const w = Math.round(canvas.clientWidth * s), hgt = Math.round(canvas.clientHeight * s);
       if (canvas.width !== w || canvas.height !== hgt) { canvas.width = w; canvas.height = hgt; }
       gl.viewport(0, 0, w, hgt);
@@ -118,7 +118,7 @@ function pixelArt(canvas, W, H, ySpan = [.18, .82]) {  // ySpan: vertical band s
   const rnd = rng(hashStr(`${D.label}|${tot.prompts}|${tot.sessions}|${D.tools.map(t => t.key).join()}|${W}x${H}`));
   const tools = D.tools.slice(0, 6), total = tools.reduce((a, t) => a + activity(t), 0) || 1;
   const unit = Math.min(W, H);
-  const strokes = tools.map((t, i) => {
+  const paths = tools.map(t => {
     const w = Math.sqrt(activity(t) / total);
     const len = unit * (.35 + .9 * w), th = unit * (.045 + .11 * w);
     // Grow the stroke out from a center point that sits inside the canvas, so big strokes stay visible
@@ -131,6 +131,17 @@ function pixelArt(canvas, W, H, ySpan = [.18, .82]) {  // ySpan: vertical band s
         x += Math.cos(ang) * len / 16; y += Math.sin(ang) * len / 16; ang += bend * dir;
       }
     }
+    return pts;
+  });
+  // Fit the whole composition (stroke thickness included) into the frame: center it, and shrink it if it's too big
+  const all = paths.flat(), reach = 2.2;  // a stroke's dither and halo show out to about 2.2x its radius
+  const minX = Math.min(...all.map(p => p[0] - p[2] * reach)), maxX = Math.max(...all.map(p => p[0] + p[2] * reach));
+  const minY = Math.min(...all.map(p => p[1] - p[2] * reach)), maxY = Math.max(...all.map(p => p[1] + p[2] * reach));
+  const box = [W * .05, H * Math.max(.03, ySpan[0] - .12), W * .95, H * Math.min(.97, ySpan[1] + .12)];
+  const k = Math.min(1.5, (box[2] - box[0]) / (maxX - minX), (box[3] - box[1]) / (maxY - minY));
+  const fx0 = (minX + maxX) / 2, fy0 = (minY + maxY) / 2, tx = (box[0] + box[2]) / 2, ty = (box[1] + box[3]) / 2;
+  const strokes = tools.map((t, i) => {
+    const pts = paths[i].map(([x, y, r]) => [tx + (x - fx0) * k, ty + (y - fy0) * k, r * k]);
     const body = new Float32Array(W * H), halo = new Float32Array(W * H);
     for (let cy = 0; cy < H; cy++) for (let cx = 0; cx < W; cx++) {
       let b = 0, hl = 0;
@@ -174,6 +185,20 @@ function pixelArt(canvas, W, H, ySpan = [.18, .82]) {  // ySpan: vertical band s
     },
   };
 }
+
+/* The shareable summary card, used as the story's last card and the page's last section. */
+const summaryHTML = id => `<div class="sum" id="${id}">
+  <div class="sum-art"><canvas width="${128 * 6}" height="${72 * 6}"></canvas></div>
+  <div class="sum-cols">
+    <div><p class="s-kick">Top tools</p><ol>${D.tools.slice(0, 5).map((t, i) => `<li><span>${i + 1}</span>${esc(t.name)}</li>`).join("")}</ol></div>
+    <div><p class="s-kick">Top models</p><ol>${D.models.slice(0, 5).map((m, i) => `<li><span>${i + 1}</span>${esc(prettyModel(m.name))}</li>`).join("") || "<li>–</li>"}</ol></div>
+  </div>
+  <div class="sum-stats">
+    <div><p class="s-kick">${tot.prompts ? "Prompts" : "Sessions"}</p><b>${compact(tot.prompts || tot.sessions)}</b></div>
+    <div><p class="s-kick">Active hours</p><b>${fmtFns.hours(tot.hours)}</b></div>
+  </div>
+  <div class="sum-foot"><span>AI Recap</span><span>${esc(D.label)}</span></div>
+</div>`;
 
 /* ---------- the cards ---------- */
 function storyCards() {
@@ -261,18 +286,7 @@ function storyCards() {
     ${D.archetype.traits.length ? `<div class="s-chips a" ${d(.45)}>${D.archetype.traits.map(t => `<span class="s-chip">also ${esc(t.replace(/^The /, "the "))}</span>`).join("")}</div>` : ""}` });
 
   cards.push({ flat: "#a7e5ee", cls: "sumcard", dur: 12000, html: () => `
-    <div class="sum a" id="storySummary">
-      <div class="sum-art"><canvas width="${128 * 6}" height="${72 * 6}"></canvas></div>
-      <div class="sum-cols">
-        <div><p class="s-kick">Top tools</p><ol>${tools.slice(0, 5).map((t, i) => `<li><span>${i + 1}</span>${esc(t.name)}</li>`).join("")}</ol></div>
-        <div><p class="s-kick">Top models</p><ol>${D.models.slice(0, 5).map((m, i) => `<li><span>${i + 1}</span>${esc(prettyModel(m.name))}</li>`).join("") || "<li>–</li>"}</ol></div>
-      </div>
-      <div class="sum-stats">
-        <div><p class="s-kick">${tot.prompts ? "Prompts" : "Sessions"}</p><b>${compact(tot.prompts || tot.sessions)}</b></div>
-        <div><p class="s-kick">Active hours</p><b>${fmtFns.hours(tot.hours)}</b></div>
-      </div>
-      <div class="sum-foot"><span>AI Recap</span><span>${esc(D.label)}</span></div>
-    </div>
+    <div class="a">${summaryHTML("storySummary")}</div>
     <div class="story-actions a" ${d(.3)}><button class="story-btn" data-act="save">Save image</button><button class="story-btn ghost" data-act="details">Full breakdown</button></div>`,
     after: el => pixelArt(el.querySelector(".sum-art canvas"), 128, 72).draw(1) });
 
@@ -353,6 +367,7 @@ const Story = (() => {
     }
     opener = document.activeElement;
     root.hidden = false;
+    document.body.classList.add("story-open");  // the page's own gradient pauses underneath
     setPaused(false);
     show(i);
     if (fl) fl.frame(performance.now() / 1000, 1e4);
@@ -363,6 +378,7 @@ const Story = (() => {
 
   function close() {
     root.classList.remove("open");
+    document.body.classList.remove("story-open");
     cancelAnimationFrame(raf); raf = 0;
     setTimeout(() => { root.hidden = true; }, 350);
     opener?.focus?.({ preventScroll: true });

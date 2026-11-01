@@ -24,9 +24,11 @@ python ai_recap.py --demo
 
 ## What's inside
 
-**The opening:** a glowing arc of your tools' logos, with your most-used tool at the top. Tap a logo to swing it to the top and see that tool's story: prompts, sessions, hours, go-to model, top project, peak hour and busiest day.
+The whole recap looks like a poster: flat pastel sections alternate with live fluid gradients, the type is big and black, and panels are white with hard shadows. The gradients move faster and wilder the more you used AI (Base, Push or All-Out).
 
-**Story mode:** a tap-through recap in vertical cards, like a year-end story. Tap or use the arrow keys to move, hold or press space to pause, and Esc to close. Fluid gradient cards move at your usage tier's pace (Base, Push or All-Out). "Your year in pixels" draws dithered art from your numbers that you can save as a PNG. The last card is a summary you can share.
+**The opening:** an arc of glowing app-icon tiles with each tool's real logo, your most-used tool at the top. Tap a logo to swing it to the top. The background takes on that tool's colors, and you see its story: prompts, sessions, hours, go-to model, top project, peak hour and busiest day.
+
+**Story mode:** a tap-through recap in vertical cards, like a year-end story. Tap or use the arrow keys to move, hold or press space to pause, and Esc to close. "Your year in pixels" draws dithered art from your numbers that you can save as a PNG. The last card is a summary you can share.
 
 <p>
   <img src="docs/story-prompts.png" width="190" alt="Prompts card">
@@ -36,12 +38,13 @@ python ai_recap.py --demo
   <img src="docs/story-summary.png" width="190" alt="Summary card">
 </p>
 
-**The full breakdown:** scroll down for the detailed slides.
+**The full breakdown:** scroll down for the detailed sections.
 
 | | |
 |---|---|
 | ![Lineup](docs/lineup.png) | ![Calendar](docs/calendar.png) |
-| ![Clock](docs/clock.png) | ![Share card](docs/card.png) |
+| ![Clock](docs/clock.png) | ![Intensity](docs/intensity.png) |
+| ![Pixel art](docs/pixels.png) | ![Share card](docs/card.png) |
 
 Your recap covers:
 
@@ -127,18 +130,20 @@ The default period is the current calendar year.
 | File | What it does |
 |---|---|
 | `ai_recap.py` | Finds and reads each tool's logs, computes the stats, and writes the page |
-| `template.html` | The page: the logo arc and the scrolling breakdown |
-| `story.js`, `story.css` | Story mode: the cards, the WebGL gradient and the pixel-art generator |
+| `template.html` | The page: the logo arc and the scrolling sections |
+| `story.js`, `story.css` | Story mode, plus the shared visuals: the WebGL gradient, the pixel-art generator and the summary card |
+| `logos.svg` | The tool logos as one SVG sprite |
+| `scripts/build_logos.py` | Rebuilds `logos.svg` from a pinned release of the logo set, keeping only safe drawing elements |
 
-`ai_recap.py` inlines `story.css`, `story.js` and your stats into `template.html`, so the result is a single file you can open or share.
+`ai_recap.py` inlines `logos.svg`, `story.css`, `story.js` and your stats into `template.html`, so the result is a single file you can open or share, even offline.
 
 ## Adding a tool
 
-Each tool is one `collect_<name>(win)` function in `ai_recap.py` that returns a `Tool`. Call `t.prompt(session_id, ts, text, model)` for each thing you typed, `t.session(session_id, ts, project, title)` for any other activity, and count `t.actions`, `t.tokens` and so on. Then add it to `TOOL_META` and `COLLECTORS`. To give it a logo, add its SVG path to `ICONS` in `template.html`. Pull requests are welcome.
+Each tool is one `collect_<name>(win)` function in `ai_recap.py` that returns a `Tool`. Call `t.prompt(session_id, ts, text, model)` for each thing you typed, `t.session(session_id, ts, project, title)` for any other activity, and count `t.actions`, `t.tokens` and so on. Then add it to `TOOL_META` and `COLLECTORS`. To give it a logo, add the tool's [LobeHub icon](https://lobehub.com/icons) slug to `LOGOS` in `scripts/build_logos.py` and run `python scripts/build_logos.py`. Pull requests are welcome.
 
 ## Credits
 
-Tool logos come from [Simple Icons](https://simpleicons.org) (CC0). All product names and logos are trademarks of their respective owners. They're used here only to label your own usage of each tool. AI Recap isn't affiliated with any of them.
+Tool logos come from [LobeHub Icons](https://github.com/lobehub/lobe-icons) (MIT). Continue, Aider and Crush aren't in that set, so they get letter tiles. All product names and logos are trademarks of their respective owners. They're used here only to label your own usage of each tool. AI Recap isn't affiliated with any of them.
 
 ## License
 
