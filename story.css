@@ -39,7 +39,10 @@
 .story-step:hover { transform: translate(-1px, -1px); box-shadow: 5px 5px 0 var(--ink-s); }
 .story-step:active { transform: translate(2px, 2px); box-shadow: 2px 2px 0 var(--ink-s); }
 .story-step:disabled { opacity: .3; cursor: default; transform: none; box-shadow: 4px 4px 0 var(--ink-s); }
-.story-hint { position: absolute; bottom: 12px; left: 0; right: 0; z-index: 2; margin: 0; text-align: center; font: 500 12px var(--mono); color: rgba(13,12,16,.7); pointer-events: none; }
+.story-hint {
+  position: absolute; bottom: 10px; left: 50%; transform: translateX(-50%); z-index: 2; margin: 0; padding: 4px 12px; border-radius: 99px; white-space: nowrap;
+  font: 500 12px var(--mono); color: rgba(13,12,16,.75); background: rgba(255,255,255,.55); pointer-events: none;
+}
 .story-ic:focus-visible, .story-btn:focus-visible, .rank-btn:focus-visible, .arc-tile:focus-visible, .tile-btn:focus-visible,
 .hbars button:focus-visible, .linkish:focus-visible, .s-link:focus-visible, .story-bars button:focus-visible { outline: 2px solid var(--ink-s); outline-offset: 3px; }
 .story-step:focus-visible { outline: 3px solid var(--ink-s); outline-offset: 4px; }
@@ -249,6 +252,56 @@
 .sheet-facts dd { margin: 0; font: 500 3.3cqw var(--mono); text-align: right; overflow-wrap: anywhere; }
 .sheet .tok-bar { background: rgba(13,12,16,.06); }
 
+/* HTML/SVG backgrounds behind a card's column */
+.bgart { position: absolute; inset: 0; z-index: 0; overflow: hidden; pointer-events: none; }
+
+/* the number stack */
+.stack { display: flex; flex-direction: column; justify-content: center; }
+.stack-row { height: 17vh; flex: none; background: var(--c); border-block: .45vh solid #0d0c10; display: flex; align-items: center; overflow: hidden; }
+.stack-row + .stack-row { margin-top: -.45vh; }
+.stack-track { display: flex; width: max-content; font: 900 16vh/1 "Figtree", sans-serif; letter-spacing: -.05em; color: #0d0c10; white-space: nowrap;
+  animation: marquee calc(30s + var(--i) * 6s) linear infinite; animation-play-state: paused; }
+.stack-row:nth-child(even) .stack-track { animation-direction: reverse; }
+.stack-track span { padding-right: .3em; }
+.slide .stack-row { transform: translateX(-105%); }
+.slide .stack-row:nth-child(even) { transform: translateX(105%); }
+.slide.near .stack-row { animation: rowIn 1s cubic-bezier(.16, 1, .3, 1) both; animation-delay: calc(var(--i) * 90ms); }
+.slide.near .stack-track { animation-play-state: running; }
+@keyframes rowIn { to { transform: none; } }
+.scard.stackcard { justify-content: space-between; padding: 12cqh 7cqw 9cqh; }
+.s-tag {
+  align-self: flex-start; margin: 0; padding: 1.8cqw 3.4cqw; border-radius: 99px; background: #fff; border: .5cqw solid var(--ink-s);
+  font: 600 3.1cqw/1 var(--mono); letter-spacing: .12em; text-transform: uppercase; box-shadow: .7cqw .7cqw 0 var(--ink-s);
+}
+
+/* neon squiggles */
+.squiggles svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.squiggles path { fill: none; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 1; stroke-dashoffset: 1; }
+.squiggles .sq-o { stroke: #0d0c10; stroke-width: 22; }
+.squiggles .sq-c { stroke: var(--c); stroke-width: 12; }
+.slide.near .squiggles path { animation: drawOn 2.6s cubic-bezier(.65, 0, .35, 1) both; animation-delay: calc(var(--k) * .22s); }
+@keyframes drawOn { to { stroke-dashoffset: 0; } }
+.squiggles g { animation: sway 8s ease-in-out infinite alternate; animation-play-state: paused; }
+.slide.near .squiggles g { animation-play-state: running; }
+.squiggles g:nth-child(even) { animation-duration: 11s; }
+@keyframes sway { to { transform: translate(-40px, 18px); } }
+
+/* starbursts */
+.bursts .burst { position: absolute; aspect-ratio: 1; transform: translateX(-50%); }
+.burst g { transform-origin: 0 0; animation: turn 90s linear infinite; animation-play-state: paused; }
+.slide.near .burst g { animation-play-state: running; }
+@keyframes turn { to { transform: rotate(360deg); } }
+
+/* dark cards (the night skies): light ink, and the page chrome follows */
+.slide.dark .story-frame { --ink-s: #f7f3ec; }
+.slide.dark .s-chip { background: rgba(255,255,255,.08); }
+.slide.dark .hl { background: #f7f3ec; color: #0d0c10; }
+.on-dark .story-top { color: #f7f3ec; }
+.on-dark .story-bars b { background: rgba(255,255,255,.22); }
+.on-dark .story-bars button:hover b { background: rgba(255,255,255,.45); }
+.on-dark .story-bars button.done b { background: #f7f3ec; }
+.on-dark .story-hint { color: rgba(247,243,236,.75); background: rgba(0,0,0,.3); }
+
 @media (max-width: 560px) {
   .deco { display: none; }
   .story-bars { left: 10px; right: 10px; top: 6px; }
@@ -258,6 +311,8 @@
 @media (prefers-reduced-motion: reduce) {
   .scard .a { opacity: var(--o, 1); transform: none; animation: none; }
   .scard .tok-bar b, .scard .hbars button, .scard .cal i { transform: none; animation: none; }
-  .mq-track { animation: none; }
+  .mq-track, .stack-track, .squiggles g, .burst g { animation: none; }
+  .slide .stack-row, .slide.near .stack-row { transform: none; animation: none; }
+  .squiggles path, .slide.near .squiggles path { stroke-dashoffset: 0; animation: none; }
   .sheet-card { animation: none; }
 }

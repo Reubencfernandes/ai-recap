@@ -24,18 +24,27 @@ python ai_recap.py --demo
 
 ## What's inside
 
-The recap is a page of full-screen cards you scroll through. Each scroll, ↑ ↓ press, trackpad flick or swipe glides smoothly to the next card, and quick presses chain together. You can also jump from the progress bar at the top. As you scroll, the leaving card shrinks and fades while the next one's headline wipes up and its charts grow in, and on wide screens the flat pastel cards get giant outlined words drifting past in the margins. The gradient cards are left clean. Flat pastel cards alternate with live fluid gradients, and the gradients move faster and wilder the more you used AI (Base, Push or All-Out). It works the same on a phone.
+The recap is a page of full-screen cards you scroll through. Each scroll, ↑ ↓ press, trackpad flick or swipe glides smoothly to the next card, and quick presses chain together. You can also jump from the progress bar at the top. As you scroll, the leaving card shrinks and fades while the next one's headline wipes up and its charts grow in, and on wide screens the flat pastel cards get giant outlined words drifting past in the margins. The gradient cards are left clean. Each card has its own animated background:
+
+- **liquid gradients:** they move faster and wilder the more you used AI (Base, Push or All-Out)
+- **a thermal heat map** for your hours
+- **a pixel-staircase frame** in your top tool's colors
+- **a night sky** with twinkling sparkles for your streak and personality
+- **your prompt count** stacked in sliding colored bands
+- **neon squiggles** for your words
+- **starbursts** around the summary
+- **flat pastels** for the rest It works the same on a phone.
 
 **It opens on your tools:** an arc of app-icon tiles with each tool's real logo, your most-used tool at the top. Tap a logo (or any tool in the lineup) to open its details: prompts, sessions, hours, tokens, go-to model, top project, peak hour, busiest day, and tokens by model.
 
 **Tap your time for the detail:** the hours number opens a breakdown of your usage time, with hours by tool, a 24-hour chart split by tool, the week, and your longest session. On the peak-hour card, tap any hour to see which tools you used then.
 
 <p>
+  <img src="docs/card-stack.png" width="190" alt="Prompts as a number stack">
   <img src="docs/card-tokens.png" width="190" alt="Tokens by model">
+  <img src="docs/card-stars.png" width="190" alt="Streak under a night sky">
   <img src="docs/card-tool.png" width="190" alt="A tool's details">
-  <img src="docs/card-calendar.png" width="190" alt="Calendar">
-  <img src="docs/card-pixels.png" width="190" alt="Your year in pixels">
-  <img src="docs/card-summary.png" width="190" alt="Summary">
+  <img src="docs/card-summary.png" width="190" alt="Summary with starbursts">
 </p>
 
 **The cards cover:**

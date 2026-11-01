@@ -12,10 +12,12 @@ const PAL = {
   base:   ["#f4f0dc", "#56c8f0", "#dff36e", "#bfe9ff"],
   push:   ["#3fc3f3", "#ff86a0", "#b7a6ff", "#f4f0dc"],
   allout: ["#c8f562", "#ff6a1a", "#ff6f96", "#ffd84a"],
-  candy:  ["#ffc4d6", "#b59cff", "#69d4ff", "#fff2c7"],
   sun:    ["#ffe45c", "#ff8a3d", "#fff3d6", "#ff7aa8"],
 };
-const toolPal = c => ["#f4f0dc", mixHex(c, "#ffffff", .5), c, mixHex(c, "#ffffff", .2)];
+const HEAT = ["#ffd9ef", "#ff7ab8", "#ff4d2e", "#ffd23f"];       // thermal: cool pink to hot yellow
+const NIGHT = ["#07071a", "#2a1450", "#ff5fa2", "#fff7d6"];      // stars: sky, horizon, glow, starlight
+const NIGHT_TEAL = ["#050b16", "#10314a", "#38e1c6", "#fff7d6"];
+const pixelPal = c => [mixHex(c, "#ffffff", .82), mixHex(c, "#ffffff", .12), c, mixHex(c, "#140a33", .65)];
 const activity = t => t.sessions_only ? t.sessions : t.prompts;
 const TIERS = [["Base", PAL.base, .25], ["Push", PAL.push, .6], ["All-Out", PAL.allout, 1]];
 const perDay = (tot.prompts || tot.sessions) / Math.max(1, tot.active_days);
@@ -25,8 +27,15 @@ const cssFluid = p => `radial-gradient(55% 45% at 25% 20%, ${p[1]}, transparent 
 const sTile = (t, cls = "") => `<span class="s-tile ${cls}" style="--c:${t.color}">${logo(t)}</span>`;
 const fitBig = s => `--fs:${Math.min(32, 150 / String(s).length).toFixed(1)}cqw`;
 
-/* Fluid gradient: domain-warped noise, after "Base / Push / All-Out" intensity cards. */
-function fluid(canvas, res = .5) {  // res: render scale; smooth gradients don't need full resolution
+/* Animated backgrounds drawn by one WebGL canvas behind the page. Four styles:
+   liquid  - domain-warped noise, after the "Base / Push / All-Out" intensity cards
+   thermal - drifting heat blobs through a heat-map palette, like a thermal camera
+   pixel   - stepped "staircase" frames flowing out from a solid center, after Wrapped 2024
+   stars   - a night sky with twinkling stars, four-point sparkles and a glowing horizon
+   Each section on screen is drawn into its own strip (scissor), so two different
+   backgrounds can share the screen mid-scroll, and each pattern moves with its section. */
+const BG_MODES = { liquid: 0, thermal: 1, pixel: 2, stars: 3 };
+function fluid(canvas, res = .5) {  // res: render scale; soft backgrounds don't need full resolution
   const gl = canvas.getContext("webgl", { antialias: false, depth: false, alpha: false });
   if (!gl) return null;
   const vs = "attribute vec2 p; void main() { gl_Position = vec4(p, 0., 1.); }";
@@ -36,13 +45,14 @@ function fluid(canvas, res = .5) {  // res: render scale; smooth gradients don't
     #else
     precision mediump float;
     #endif
-    uniform vec2 uRes; uniform float uTime, uAmp; uniform vec3 uC0, uC1, uC2, uC3;
+    uniform vec2 uRes; uniform float uTime, uAmp, uMode, uShift; uniform vec3 uC0, uC1, uC2, uC3;
     float h(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
     float n(vec2 p) { vec2 i = floor(p), f = fract(p), u = f * f * (3. - 2. * f);
       return mix(mix(h(i), h(i + vec2(1., 0.)), u.x), mix(h(i + vec2(0., 1.)), h(i + vec2(1., 1.)), u.x), u.y); }
     float fbm(vec2 p) { float v = 0., a = .5; for (int i = 0; i < 5; i++) { v += a * n(p); p = p * 2.02 + 17.3; a *= .5; } return v; }
-    void main() {
-      vec2 uv = gl_FragCoord.xy / uRes.y * 1.6;
+
+    vec3 liquid(vec2 fc) {
+      vec2 uv = fc / uRes.y * 1.6;
       float t = uTime * (.03 + .05 * uAmp), w = 1.5 + 3. * uAmp, e = .18 - .1 * uAmp;
       vec2 q = vec2(fbm(uv + t), fbm(uv + vec2(5.2, 1.3) - t));
       vec2 r = vec2(fbm(uv + w * q + vec2(1.7, 9.2) + t * 1.4), fbm(uv + w * q + vec2(8.3, 2.8) - t * 1.1));
@@ -50,7 +60,67 @@ function fluid(canvas, res = .5) {  // res: render scale; smooth gradients don't
       vec3 col = uC0;
       col = mix(col, uC1, smoothstep(.35 - e, .35 + e, f));
       col = mix(col, uC2, smoothstep(.55 - e, .55 + e, f + .3 * (r.y - .5)));
-      col = mix(col, uC3, smoothstep(.72 - e, .72 + e, f * (.6 + q.x)));
+      return mix(col, uC3, smoothstep(.72 - e, .72 + e, f * (.6 + q.x)));
+    }
+
+    vec3 thermal(vec2 fc) {
+      vec2 p = (fc - .5 * uRes) / uRes.y;
+      float t = uTime * .16, v = 0.;
+      for (int i = 0; i < 5; i++) {
+        float k = float(i);
+        vec2 c = vec2(sin(t * (.7 + k * .13) + k * 1.7) * .6, cos(t * (.5 + k * .11) + k * 2.3) * .4);
+        float r = .26 + .07 * sin(t * 1.3 + k);
+        v += exp(-dot(p - c, p - c) / (r * r));
+      }
+      v = clamp(v * .5 + (fbm(p * 2.2 + t * .6) - .5) * .5 + .12, 0., 1.);
+      v = mix(v, floor(v * 8.) / 8., .45);  // the banding of a thermal camera
+      vec3 col = mix(uC0, uC1, smoothstep(0., .35, v));
+      col = mix(col, uC2, smoothstep(.3, .68, v));
+      return mix(col, uC3, smoothstep(.62, .95, v));
+    }
+
+    vec3 pixelFrame(vec2 fc) {
+      vec2 half_ = .5 * uRes;
+      float px = uRes.y / 28.;                                   // block size
+      vec2 e = (floor(abs(fc - half_) / px) + .5) * px / half_;  // pixelated, 0 at center, 1 at the edges
+      float r = pow(pow(e.x, 2.4) + pow(e.y, 2.4), 1. / 2.4);    // superellipse: thick stepped corners
+      float edge = .8 + .025 * sin(uTime * .9);
+      if (r < edge) return uC0;
+      float k = (r - edge) * 10. - uTime * .55, band = fract(k);
+      float g = clamp((r - edge) / .6, 0., 1.);
+      vec3 col = mix(uC1, uC2, smoothstep(0., .45, g));
+      col = mix(col, uC3, smoothstep(.4, 1., g));
+      return col * (.58 + .6 * band);                            // each step lit like a stair
+    }
+
+    vec3 stars(vec2 fc) {
+      vec2 p = fc / uRes.y;
+      float y = fc.y / uRes.y;
+      vec3 col = mix(uC1, uC0, smoothstep(0., .6, y));
+      float glow = (1. - smoothstep(0., .22, y)) * (.6 + .4 * fbm(vec2(p.x * 3. + uTime * .06, uTime * .12)));
+      col = mix(col, uC2, glow);
+      vec2 g = p * 70., id = floor(g), f = fract(g) - .5;
+      float rnd = h(id);
+      if (rnd > .955) {
+        vec2 o = (vec2(h(id + 3.1), h(id + 7.7)) - .5) * .6;
+        float tw = .45 + .55 * sin(uTime * (1. + rnd * 3.) + rnd * 40.);
+        col += uC3 * smoothstep(.16, 0., length(f - o)) * tw;
+      }
+      vec2 g2 = p * 6., id2 = floor(g2), f2 = fract(g2) - .5;
+      float r2 = h(id2 + 11.);
+      if (r2 > .72) {
+        vec2 d = f2 - (vec2(h(id2 + 1.3), h(id2 + 5.9)) - .5) * .55;
+        float tw = pow(.5 + .5 * sin(uTime * (.7 + r2) + r2 * 30.), 3.);
+        float s = max(0., 1. - abs(d.x) * 45.) * max(0., 1. - abs(d.y) * 5.5) + max(0., 1. - abs(d.y) * 45.) * max(0., 1. - abs(d.x) * 5.5);
+        col += uC3 * s * tw;
+      }
+      return col;
+    }
+
+    void main() {
+      vec2 fc = gl_FragCoord.xy;
+      fc.y += uShift;  // section-local coordinates, so a pattern scrolls with its section
+      vec3 col = uMode < .5 ? liquid(fc) : uMode < 1.5 ? thermal(fc) : uMode < 2.5 ? pixelFrame(fc) : stars(fc);
       col += (h(gl_FragCoord.xy + fract(uTime)) - .5) * .035;
       gl_FragColor = vec4(col, 1.);
     }`;
@@ -71,26 +141,30 @@ function fluid(canvas, res = .5) {  // res: render scale; smooth gradients don't
   const loc = gl.getAttribLocation(prog, "p");
   gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
   const U = name => gl.getUniformLocation(prog, name);
-  const uRes = U("uRes"), uTime = U("uTime"), uAmp = U("uAmp"), uC = [0, 1, 2, 3].map(i => U("uC" + i));
-  const rgb = hex => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255);
-  let cur = null, tgt = null, amp = AMP, ampT = AMP;
+  const uRes = U("uRes"), uTime = U("uTime"), uAmp = U("uAmp"), uMode = U("uMode"), uShift = U("uShift");
+  const uC = [0, 1, 2, 3].map(i => U("uC" + i));
+  gl.enable(gl.SCISSOR_TEST);
   return {
-    set(pal, a) { tgt = pal.map(rgb); ampT = a; if (!cur) cur = tgt.map(c => c.slice()); },
-    frame(t, dt) {  // colors and intensity ease toward the current card's
-      if (!cur) return;  // nothing to draw until a fluid card sets colors
-      const k = 1 - Math.exp(-dt / 260);
-      cur.forEach((c, i) => c.forEach((v, j) => { c[j] = v + (tgt[i][j] - v) * k; }));
-      amp += (ampT - amp) * k;
+    // regions: [{ mode, rgb: [[r,g,b] x4], top, height }] with top/height in CSS pixels of the viewport
+    draw(t, regions) {
       const s = Math.min(devicePixelRatio || 1, 2) * res;
       const w = Math.round(canvas.clientWidth * s), hgt = Math.round(canvas.clientHeight * s);
       if (canvas.width !== w || canvas.height !== hgt) { canvas.width = w; canvas.height = hgt; }
       gl.viewport(0, 0, w, hgt);
-      gl.uniform2f(uRes, w, hgt); gl.uniform1f(uTime, t); gl.uniform1f(uAmp, amp);
-      cur.forEach((c, i) => gl.uniform3fv(uC[i], c));
-      gl.drawArrays(gl.TRIANGLES, 0, 3);
+      gl.uniform2f(uRes, w, hgt); gl.uniform1f(uTime, t); gl.uniform1f(uAmp, AMP);
+      for (const r of regions) {
+        const y0 = Math.max(0, Math.floor(r.top * s)), y1 = Math.min(hgt, Math.ceil((r.top + r.height) * s));
+        if (y1 <= y0) continue;
+        gl.scissor(0, hgt - y1, w, y1 - y0);
+        gl.uniform1f(uMode, BG_MODES[r.mode] || 0);
+        gl.uniform1f(uShift, r.top * s);
+        r.rgb.forEach((c, i) => gl.uniform3fv(uC[i], c));
+        gl.drawArrays(gl.TRIANGLES, 0, 3);
+      }
     },
   };
 }
+const hexRgb = hex => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255);
 
 /* Pixel art: ordered-dither strokes, one per tool, seeded by your numbers. */
 const BAYER = (() => {
@@ -436,13 +510,14 @@ function storyCards() {
       <p class="s-hint a" ${d(.6)}>Tap a logo to open it<br>Scroll to start ↓</p>
     </div>` });
 
-  if (tot.prompts) cards.push({ fluid: PAL.base, html: () => `
-    <p class="s-kick a">${isYear ? `In ${esc(D.label)}` : `Over the ${esc(period)}`} you sent</p>
-    <p class="s-big a" style="${fitBig(full(tot.prompts))};--d:.1s"><span data-count="${tot.prompts}" data-fmt="full">${full(tot.prompts)}</span></p>
-    <h2 class="s-h a" ${d(.2)}>prompts to your AI tools.</h2>
-    <p class="s-p a" ${d(.35)}>About <b>${full(perDay)} a day</b> whenever you showed up, across <b>${plural(tot.sessions, "session")}</b>.</p>` });
+  if (tot.prompts) cards.push({ flat: "#ffe45c", art: "stack", artText: full(tot.prompts), cls: "stackcard", html: () => `
+    <p class="s-tag a">${isYear ? `In ${esc(D.label)}` : `Over the ${esc(period)}`} you sent</p>
+    <div class="s-box a" ${d(.35)}>
+      <h2 class="s-h" style="margin:0"><span data-count="${tot.prompts}" data-fmt="full">${full(tot.prompts)}</span> prompts to your AI tools.</h2>
+      <p class="s-p" style="margin-top:1.4cqh">About <b>${full(perDay)} a day</b> whenever you showed up, across <b>${plural(tot.sessions, "session")}</b>.</p>
+    </div>` });
 
-  if (tot.hours >= 1) cards.push({ flat: "#d8cbff", mq: `${fmtFns.hours(tot.hours)} hours`, html: () => `
+  if (tot.hours >= 1) cards.push({ fluid: HEAT, fx: "thermal", html: () => `
     <p class="s-kick a">Time spent pairing with AI</p>
     <button class="linkish s-big a" data-sheet="time" aria-label="See your time in detail" style="--fs:30cqw;--d:.1s"><span data-count="${tot.hours}" data-fmt="hours">${fmtFns.hours(tot.hours)}</span><small>hrs</small></button>
     <p class="s-p a" ${d(.25)}>That's <b>${(tot.hours / 8).toFixed(1).replace(/\.0$/, "")} full workdays</b> of back-and-forth. Only stretches where you or an agent were busy count.</p>
@@ -464,7 +539,7 @@ function storyCards() {
       <span class="n">${i + 1}</span>${sTile(t, "sm")}<span class="nm">${esc(t.name)}</span><span class="v">${Math.round(activity(t) / allActivity * 100)}%</span></button></li>`).join("")}</ol>
     <p class="s-note a" ${d(.6)}>Tap a tool for its details.</p>` });
 
-  cards.push({ fluid: toolPal(top.color), cls: "center", html: () => `
+  cards.push({ fluid: pixelPal(top.color), fx: "pixel", cls: "center", html: () => `
     <p class="s-kick a">Your #1 AI tool</p>
     <button class="tile-btn a" data-tool="${top.key}" aria-label="${esc(top.name)} details" ${d(.1)}>${sTile(top, "xl")}</button>
     <h2 class="s-h a" style="font-size:12cqw;--d:.2s">${esc(top.name)}</h2>
@@ -490,7 +565,7 @@ function storyCards() {
       <button class="s-link a" data-sheet="time" style="--d:.45s">See your time in detail →</button>` });
   }
 
-  if (D.streak.longest > 1) cards.push({ fluid: PAL.candy, html: () => `
+  if (D.streak.longest > 1) cards.push({ fluid: NIGHT, fx: "stars", dark: true, html: () => `
     <p class="s-kick a">Longest streak</p>
     <p class="s-big a" style="--fs:44cqw;--d:.1s"><span data-count="${D.streak.longest}" data-fmt="full">${D.streak.longest}</span></p>
     <h2 class="s-h a" ${d(.2)}>days in a row.</h2>
@@ -528,7 +603,7 @@ function storyCards() {
   if (D.words.length > 5) {
     const words = D.words.slice(0, 20), max = words[0][1], min = words[words.length - 1][1], tk = D.talk;
     const shuffled = words.slice().sort((a, b) => a[0].localeCompare(b[0]));
-    cards.push({ flat: "#ffd3b0", mq: words.slice(0, 6).map(w => w[0]), html: () => `
+    cards.push({ flat: "#ff7058", art: "squiggle", html: () => `
       <p class="s-kick a">In your own words</p>
       <h2 class="s-h a" style="margin-top:0;--d:.1s">You said “${esc(words[0][0])}” ${full(words[0][1])} times.</h2>
       <div class="s-cloud">${shuffled.map(([w, n], i) => { const t = (n - min) / Math.max(1, max - min); return `<span class="a" style="font-size:${(3.6 + t * 6.4).toFixed(1)}cqw;--o:${(.5 + t * .5).toFixed(2)};--d:${(.2 + i * .03).toFixed(2)}s">${esc(w)}</span>`; }).join("")}</div>
@@ -562,20 +637,60 @@ function storyCards() {
       art.reveal();
     } });
 
-  cards.push({ fluid: PAL.allout, cls: "center", html: () => `
+  cards.push({ fluid: NIGHT_TEAL, fx: "stars", dark: true, cls: "center", html: () => `
     <p class="s-kick a">Your AI coding personality</p>
     <h1 class="s-title a" style="font-size:13cqw;--d:.1s">${esc(D.archetype.title)}</h1>
     <p class="s-p a" ${d(.3)}>${esc(D.archetype.blurb)}</p>
     ${D.archetype.traits.length ? `<div class="s-chips a" ${d(.45)}>${D.archetype.traits.map(t => `<span class="s-chip">also ${esc(t.replace(/^The /, "the "))}</span>`).join("")}</div>` : ""}` });
 
-  cards.push({ flat: "#a7e5ee", cls: "sumcard", mq: ["Save", "Share", "AI Recap"], html: () => `
+  cards.push({ flat: "#ff8a3d", art: "burst", cls: "sumcard", html: () => `
     <div class="a">${summaryHTML("storySummary")}</div>
-    <div class="story-actions a" ${d(.3)}><button class="story-btn" data-act="poster">Save poster</button><button class="story-btn ghost" data-act="top">Back to top</button></div>
-    <p class="s-note a" style="text-align:center;--d:.4s">The poster adds tokens by model and your top tools.</p>`,
+    <div class="story-actions a" ${d(.3)}><button class="story-btn" data-act="poster" title="A 1080×1920 image with your art, tokens by model and top tools">Save poster</button><button class="story-btn ghost" data-act="top">Back to top</button></div>`,
     after: el => { if (!el.dataset.drawn) { el.dataset.drawn = 1; pixelArt(el.querySelector(".sum-art canvas"), 128, 72).draw(1); } } });
 
   return cards;
 }
+
+/* ---------- backgrounds built from HTML and SVG ---------- */
+// The number stack: your count repeated in colored bands sliding opposite ways (after Wrapped 2022)
+const STACK_COLORS = ["#c8f562", "#ff8fb1", "#ff8a3d", "#a98bff", "#5fd3ff"];
+const stackHTML = text => `<div class="bgart stack" aria-hidden="true">${STACK_COLORS.map((c, i) => {
+  const run = `${esc(text)} `.repeat(6);
+  return `<div class="stack-row" style="--c:${c};--i:${i}"><div class="stack-track"><span>${run}</span><span>${run}</span></div></div>`;
+}).join("")}</div>`;
+
+// Neon squiggles that draw themselves along the top and bottom of the card
+function squiggleHTML() {
+  const rnd = rng(hashStr(`squiggle|${D.label}|${tot.prompts}`));
+  const curve = pts => pts.reduce((d, p, i) => {
+    if (!i) return `M${p[0]} ${p[1]}`;
+    const p0 = pts[i - 2] || pts[i - 1], p1 = pts[i - 1], p3 = pts[i + 1] || p;
+    const c = v => v.toFixed(1);
+    return `${d} C${c(p1[0] + (p[0] - p0[0]) / 6)} ${c(p1[1] + (p[1] - p0[1]) / 6)} ${c(p[0] - (p3[0] - p1[0]) / 6)} ${c(p[1] - (p3[1] - p1[1]) / 6)} ${c(p[0])} ${c(p[1])}`;
+  }, "");
+  const lines = ["#c8f562", "#5fd3ff", "#ffe45c", "#ff8fb1"].map((c, k) => {
+    const [lo, hi] = k < 2 ? [40, 230] : [770, 960], pts = [];
+    for (let x = -100; x <= 1700; x += 180) pts.push([x, lo + rnd() * (hi - lo)]);
+    const d = curve(pts);
+    return `<g style="--k:${k};--c:${c}"><path class="sq-o" d="${d}" pathLength="1"/><path class="sq-c" d="${d}" pathLength="1"/></g>`;
+  });
+  return `<div class="bgart squiggles" aria-hidden="true"><svg viewBox="0 0 1600 1000" preserveAspectRatio="xMidYMid slice">${lines.join("")}</svg></div>`;
+}
+
+// Spiky starbursts poking in from the top and bottom edges, each turning at its own pace (after Wrapped 2022)
+const starPath = (n, R, r, rot = 0) => Array.from({ length: n * 2 }, (_, i) => {
+  const a = rot + i * Math.PI / n, rad = i % 2 ? r : R;
+  return `${i ? "L" : "M"}${(Math.cos(a) * rad).toFixed(1)} ${(Math.sin(a) * rad).toFixed(1)}`;
+}).join("") + "Z";
+// [edge, x %, size vh, spikes, color, inner radius, seconds per turn]; black stays clear of the corner labels and the buttons
+const BURSTS = [
+  ["top", 12, 60, 14, "#ffd84a", 62, 90], ["top", 36, 46, 11, "#0d0c10", 58, -70], ["top", 63, 70, 16, "#8b5cf6", 66, 100], ["top", 89, 54, 12, "#ffd84a", 60, -80],
+  ["bottom", 9, 56, 12, "#0d0c10", 60, -85], ["bottom", 37, 72, 15, "#8b5cf6", 64, 95], ["bottom", 66, 50, 11, "#ffd84a", 58, -75], ["bottom", 91, 64, 14, "#0d0c10", 62, 90],
+];
+const burstHTML = () => `<div class="bgart bursts" aria-hidden="true">${BURSTS.map(([edge, x, size, n, fill, inner, secs]) =>
+  `<svg class="burst" viewBox="-100 -100 200 200" style="left:${x}%;width:${size}vh;${edge}:${(-size * .6).toFixed(1)}vh">
+    <g style="animation-duration:${Math.abs(secs)}s;animation-direction:${secs < 0 ? "reverse" : "normal"}"><path d="${starPath(n, 100, inner)}" fill="${fill}"/></g></svg>`).join("")}</div>`;
+const artHTML = c => c.art === "stack" ? stackHTML(c.artText) : c.art === "squiggle" ? squiggleHTML() : burstHTML();
 
 /* ---------- the page: every card is a full-screen section you scroll through ---------- */
 // Giant outlined words that drift past in the side areas of wide screens on flat cards (hidden behind the column);
@@ -589,14 +704,15 @@ const Story = (() => {
   const root = document.createElement("main");
   root.className = "story";
   root.setAttribute("aria-label", `AI Recap ${D.label}`);
-  // The fixed WebGL gradient sits behind everything; flat sections paint their own color over it and
-  // fluid sections are see-through. Each section's column is the size container for its cq units.
+  // The fixed WebGL canvas sits behind everything and draws each "fluid" section's background in its
+  // own strip; flat sections paint their own color (and any HTML background) over it. Each section's
+  // column is the size container for its cq units.
   root.innerHTML = `
     <canvas class="story-bg" aria-hidden="true"></canvas>
     <div class="story-scroll" tabindex="-1">${cards.map((c, i) => `
-      <section class="slide ${c.flat ? "flat" : "fluid"}" data-i="${i}" aria-label="Card ${i + 1} of ${cards.length}"
+      <section class="slide ${c.flat ? "flat" : "fluid"} ${c.dark ? "dark" : ""}" data-i="${i}" aria-label="Card ${i + 1} of ${cards.length}"
         style="${c.flat ? `--flat:${c.flat}` : `--fluidcss:${cssFluid(c.fluid)}`}">
-        ${c.bleed ? `<canvas class="px-full" role="img" aria-label="Pixel art made from your year"></canvas>` : c.mq && c.flat ? decoHTML(c.mq) : ""}
+        ${c.bleed ? `<canvas class="px-full" role="img" aria-label="Pixel art made from your year"></canvas>` : c.art ? artHTML(c) : c.mq && c.flat ? decoHTML(c.mq) : ""}
         <div class="story-frame"><div class="scard ${c.cls || ""}">${c.html()}</div></div>
       </section>`).join("")}</div>
     <nav class="story-bars" aria-label="Cards">${cards.map((_, i) => `<button data-go="${i}" aria-label="Go to card ${i + 1}"><b></b></button>`).join("")}</nav>
@@ -614,6 +730,7 @@ const Story = (() => {
   const [prevBtn, nextBtn] = root.querySelectorAll(".story-step");
   const fl = fluid(bg, .35);
   if (!fl) root.classList.add("nofx");
+  const shaderBg = cards.map(c => c.fluid ? { mode: c.fx || "liquid", rgb: c.fluid.map(hexRgb) } : null);
   let idx = -1, target = 0, sheetFor = null, last = 0;
 
   const live = new Set();
@@ -633,7 +750,7 @@ const Story = (() => {
     if (i === idx) return;
     idx = i;
     const c = cards[i];
-    if (c.fluid && fl) { fl.set(c.fluid, AMP); if (reduce) fl.frame(0, 1e4); }
+    root.classList.toggle("on-dark", !!c.dark);
     document.querySelector('meta[name="theme-color"]').content = c.flat || c.fluid[0];
     [...bars.children].forEach((b, j) => b.classList.toggle("done", j <= i));
     counter.textContent = `${String(i + 1).padStart(2, "0")} / ${cards.length}`;
@@ -693,7 +810,7 @@ const Story = (() => {
 
   // While scrolling, the leaving card shrinks, fades and drifts off as the next one rises in;
   // the decor behind moves slower than the content for depth.
-  const frames = secs.map(s => s.querySelector(".story-frame")), decor = secs.map(s => s.querySelector(".deco, .px-full"));
+  const frames = secs.map(s => s.querySelector(".story-frame")), decor = secs.map(s => s.querySelector(".deco, .px-full, .bgart"));
   let motionRaf = 0;
   function motion() {
     motionRaf = 0;
@@ -707,11 +824,21 @@ const Story = (() => {
       if (decor[i]) decor[i].style.transform = still ? "" : `translateY(${(p * -9).toFixed(2)}vh)`;
     });
   }
-  if (!reduce) scroller.addEventListener("scroll", () => { if (!motionRaf) motionRaf = requestAnimationFrame(motion); }, { passive: true });
+  // Each fluid section on screen gets its own strip of the canvas, at its current position.
+  function paint(now) {
+    if (!fl) return;
+    fl.draw(now / 1000, [...fluidOnScreen].map(s => {
+      const r = s.getBoundingClientRect();
+      return { ...shaderBg[+s.dataset.i], top: r.top, height: r.height };
+    }));
+  }
+  scroller.addEventListener("scroll", () => {
+    if (reduce) return paint(0);  // still backgrounds, but they follow the scroll
+    if (!motionRaf) motionRaf = requestAnimationFrame(motion);
+  }, { passive: true });
 
   function loop(now) {
-    const dt = Math.min(64, now - (last || now)); last = now;
-    if (fl && !reduce && fluidOnScreen.size && !document.hidden) fl.frame(now / 1000, dt);
+    if (fl && !reduce && fluidOnScreen.size && !document.hidden) paint(now);
     requestAnimationFrame(loop);
   }
 
@@ -767,9 +894,8 @@ const Story = (() => {
   });
 
   const startAt = location.hash.match(/^#(?:story-)?(\d+)$/), first = startAt ? Math.min(+startAt[1], cards.length - 1) : 0;
-  const firstFluid = cards.find(c => c.fluid);
-  if (fl && firstFluid) { fl.set((cards[first].fluid || firstFluid.fluid), AMP); fl.frame(performance.now() / 1000, 1e4); }
   if (first) scroller.scrollTop = secs[first].offsetTop;
+  if (reduce) requestAnimationFrame(() => paint(0));
   target = first;
   setCurrent(first);
   scroller.focus({ preventScroll: true });
