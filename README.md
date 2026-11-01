@@ -28,6 +28,8 @@ The recap is a story of vertical cards that fills the window. Tap or use the arr
 
 **It opens on your tools:** an arc of app-icon tiles with each tool's real logo, your most-used tool at the top. Tap a logo (or any tool in the lineup) to open its details: prompts, sessions, hours, tokens, go-to model, top project, peak hour, busiest day, and tokens by model.
 
+**Tap your time for the detail:** the hours number opens a breakdown of your usage time, with hours by tool, a 24-hour chart split by tool, the week, and your longest session. On the peak-hour card, tap any hour to see which tools you used then.
+
 <p>
   <img src="docs/card-tokens.png" width="190" alt="Tokens by model">
   <img src="docs/card-tool.png" width="190" alt="A tool's details">

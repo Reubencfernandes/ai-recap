@@ -199,10 +199,10 @@ const tokenRows = (limit = 5) => {
   if (D.unattributed_tokens > 0) rows.push({ name: "Model not recorded", tool: null, n: D.unattributed_tokens, color: "#b9b4a6" });
   return rows;
 };
-const tokHTML = (rows, anim) => {
+const tokHTML = (rows, anim, fmt = compact) => {
   const max = Math.max(1, ...rows.map(r => r.n));
   return `<div class="tok">${rows.map((r, i) => `<div class="tok-row ${anim ? "a" : ""}" style="--d:${(.25 + i * .06).toFixed(2)}s">
-    <span class="nm">${esc(r.name)}${r.tool ? ` <em>${esc(toolName(r.tool))}</em>` : ""}</span><span class="v">${compact(r.n)}</span>
+    <span class="nm">${esc(r.name)}${r.tool ? ` <em>${esc(toolName(r.tool))}</em>` : ""}</span><span class="v">${fmt(r.n)}</span>
     <i class="tok-bar"><b style="width:${Math.max(2, r.n / max * 100).toFixed(1)}%;background:${r.color}"></b></i></div>`).join("")}</div>`;
 };
 
@@ -238,6 +238,34 @@ function arcHTML() {
       style="left:${x.toFixed(2)}cqw;top:calc(52cqh - ${y.toFixed(2)}cqw);--rot:${((th * 180 / Math.PI - 90) * -.4).toFixed(1)}deg">
       <span class="a" style="--d:${(.15 + k * .07).toFixed(2)}s">${sTile(t, "md")}</span></button>`;
   }).join("");
+}
+
+// What one hour of the day looked like: total and the tools behind it
+const hourCaption = h => {
+  const parts = D.tools.map(t => [t, D.hours[t.key][h]]).filter(x => x[1]).sort((a, b) => b[1] - a[1]);
+  if (!sumHours[h]) return `<b>${hourLabel(h)}</b>: nothing at this hour.`;
+  return `<b>${hourLabel(h)}</b>: ${full(sumHours[h])} prompts. ${parts.slice(0, 3).map(([t, n]) => `${esc(t.name)} ${full(n)}`).join(" · ")}`;
+};
+
+function timeSheetHTML() {  // your usage time in detail, opened from the hours card or the clock
+  const rows = D.tools.filter(t => t.hours >= .1).sort((a, b) => b.hours - a.hours).map(t => ({ name: t.name, tool: null, n: t.hours, color: t.color }));
+  const max24 = Math.max(1, ...sumHours), maxW = Math.max(1, ...sumWeek), ls = D.longest_session;
+  const day = sumHours.map((v, h) => `<i title="${hourLabel(h)}: ${full(v)}" style="height:${Math.max(1, v / max24 * 100).toFixed(1)}%">${
+    D.tools.map(t => D.hours[t.key][h] ? `<b style="flex:${D.hours[t.key][h]};background:${t.color}"></b>` : "").join("")}</i>`).join("");
+  return `<div class="sheet-card" role="dialog" aria-modal="true" aria-label="Your time with AI">
+    <button class="story-ic sheet-x" data-act="sheet-close" aria-label="Close">${ICON.close}</button>
+    <div class="sheet-head"><div><p class="s-kick">Your time with AI</p><h2>${fmtFns.hours(tot.hours)} active hours</h2></div></div>
+    <div class="sheet-stats">${[["Active days", full(tot.active_days)], ["Per active day", (tot.hours / Math.max(1, tot.active_days)).toFixed(1) + "h"],
+      ["Peak hour", hourLabel(peakHour)], ["Busiest day", DAYS[peakDay].slice(0, 3)]].map(([l, v]) => `<div><b>${v}</b><span>${l}</span></div>`).join("")}</div>
+    ${rows.length ? `<p class="s-kick sheet-sub">Hours by tool</p>${tokHTML(rows, false, n => fmtFns.hours(n) + "h")}` : ""}
+    <p class="s-kick sheet-sub">Through the day</p>
+    <div class="stack24">${day}</div>
+    <div class="hlabels"><span>12a</span><span>6a</span><span>12p</span><span>6p</span><span>12a</span></div>
+    <p class="s-kick sheet-sub">Through the week</p>
+    <div class="week7">${sumWeek.map((v, i) => `<div><i class="${i === peakDay ? "pk" : ""}" style="height:${Math.max(2, v / maxW * 100).toFixed(1)}%" title="${DAYS[i]}: ${full(v)}"></i><span>${DAYS[i].slice(0, 2)}</span></div>`).join("")}</div>
+    ${ls && ls.hours >= .5 ? `<dl class="sheet-facts"><div><dt>Longest session</dt><dd>${ls.hours.toFixed(1)} hours</dd></div>
+      <div><dt>What</dt><dd>${esc(ls.title || ls.project || "Untitled")}</dd></div><div><dt>Where</dt><dd>${esc(toolName(ls.tool))}, ${niceDate(ls.date)}</dd></div></dl>` : ""}
+  </div>`;
 }
 
 function sheetHTML(t) {  // a tool's details, opened from its logo
@@ -418,10 +446,11 @@ function storyCards() {
 
   if (tot.hours >= 1) cards.push({ flat: "#d8cbff", html: () => `
     <p class="s-kick a">Time spent pairing with AI</p>
-    <p class="s-big a" style="--fs:30cqw;--d:.1s"><span data-count="${tot.hours}" data-fmt="hours">${fmtFns.hours(tot.hours)}</span><small>hrs</small></p>
+    <button class="linkish s-big a" data-sheet="time" aria-label="See your time in detail" style="--fs:30cqw;--d:.1s"><span data-count="${tot.hours}" data-fmt="hours">${fmtFns.hours(tot.hours)}</span><small>hrs</small></button>
     <p class="s-p a" ${d(.25)}>That's <b>${(tot.hours / 8).toFixed(1).replace(/\.0$/, "")} full workdays</b> of back-and-forth. Only stretches where you or an agent were busy count.</p>
     ${D.longest_session && D.longest_session.hours >= .5 ? `<div class="s-box a" ${d(.4)}><p class="s-kick">Longest session</p>
-      <p class="s-p"><b>${esc(D.longest_session.title || D.longest_session.project || "Untitled")}</b> in ${esc(toolName(D.longest_session.tool))}: ${D.longest_session.hours.toFixed(1)} hours on ${niceDate(D.longest_session.date)}.</p></div>` : ""}` });
+      <p class="s-p"><b>${esc(D.longest_session.title || D.longest_session.project || "Untitled")}</b> in ${esc(toolName(D.longest_session.tool))}: ${D.longest_session.hours.toFixed(1)} hours on ${niceDate(D.longest_session.date)}.</p></div>` : ""}
+    <button class="s-link a" data-sheet="time" style="--d:.5s">See your time in detail →</button>` });
 
   cards.push({ fluid: TIERS[TIER][1], html: () => `
     <p class="s-kick a">Your intensity</p>
@@ -456,9 +485,11 @@ function storyCards() {
     cards.push({ flat: "#ffe14d", html: () => `
       <p class="s-kick a">Your peak hour</p>
       <p class="s-big a" style="--fs:34cqw;--d:.1s">${peakHour % 12 || 12}<small>${peakHour < 12 ? "AM" : "PM"}</small></p>
-      <div class="hbars a" ${d(.2)}>${sumHours.map((v, i) => `<i class="${i === peakHour ? "pk" : ""}" style="height:${Math.max(3, v / max * 100)}%"></i>`).join("")}</div>
+      <div class="hbars a" ${d(.2)}>${sumHours.map((v, i) => `<button data-hour="${i}" class="${i === peakHour ? "pk sel" : ""}" style="height:${Math.max(3, v / max * 100)}%" aria-label="${hourLabel(i)}: ${full(v)} prompts"></button>`).join("")}</div>
       <div class="hlabels a" ${d(.2)}><span>12a</span><span>6a</span><span>12p</span><span>6p</span><span>12a</span></div>
-      <p class="s-p a" ${d(.35)}>${night > .25 ? `<b>${Math.round(night * 100)}%</b> of your activity came after 10 PM.` : peakHour < 12 ? "You do your best work before lunch." : peakHour < 18 ? "Afternoons are when you hit your stride." : "Evenings are when things click."} <b>${DAYS[peakDay]}</b> was your busiest day of the week.</p>` });
+      <p class="s-note a hour-cap" ${d(.3)}>${hourCaption(peakHour)}</p>
+      <p class="s-p a" ${d(.35)}>${night > .25 ? `<b>${Math.round(night * 100)}%</b> of your activity came after 10 PM.` : peakHour < 12 ? "You do your best work before lunch." : peakHour < 18 ? "Afternoons are when you hit your stride." : "Evenings are when things click."} <b>${DAYS[peakDay]}</b> was your busiest day of the week.</p>
+      <button class="s-link a" data-sheet="time" style="--d:.45s">See your time in detail →</button>` });
   }
 
   if (D.streak.longest > 1) cards.push({ fluid: PAL.candy, html: () => `
@@ -546,23 +577,22 @@ const Story = (() => {
   const root = document.createElement("main");
   root.className = "story";
   root.setAttribute("aria-label", `AI Recap ${D.label}`);
+  // The background fills the window; cards render in a centered, borderless column (the size
+  // container their cqw/cqh units refer to). Controls and the details sheet live at page level.
   root.innerHTML = `
     <canvas class="story-bg" aria-hidden="true"></canvas>
     <div class="story-flat" aria-hidden="true"></div>
-    <div class="story-wrap">
-      <button class="story-step" data-act="prev" aria-label="Previous card">${ICON.prev}</button>
-      <div class="story-frame" tabindex="-1">
-        <div class="story-bars" aria-hidden="true"></div>
-        <div class="story-top"><span>AI Recap · ${esc(D.label)}</span><span class="ctl">
-          <button class="story-ic" data-act="pause" aria-label="Pause">${ICON.pause}</button></span></div>
-        <div class="story-stage" aria-live="polite"></div>
-        <div class="sheet" hidden></div>
-      </div>
-      <button class="story-step" data-act="next" aria-label="Next card">${ICON.next}</button>
-    </div>
-    <p class="story-hint">← → to move · space to pause · tap a logo for details</p>`;
+    <div class="story-bars" aria-hidden="true"></div>
+    <div class="story-top"><span>AI Recap · ${esc(D.label)}</span>
+      <button class="story-ic" data-act="pause" aria-label="Pause">${ICON.pause}</button></div>
+    <button class="story-step prev" data-act="prev" aria-label="Previous card">${ICON.prev}</button>
+    <div class="story-frame" tabindex="-1"><div class="story-stage" aria-live="polite"></div></div>
+    <button class="story-step next" data-act="next" aria-label="Next card">${ICON.next}</button>
+    <div class="sheet" hidden><div class="sheet-box"></div></div>
+    <p class="story-hint">← → to move · space to pause · tap logos, hours and bars for details</p>`;
   document.body.appendChild(root);
-  const frame = root.querySelector(".story-frame"), stage = root.querySelector(".story-stage"), sheet = root.querySelector(".sheet");
+  const frame = root.querySelector(".story-frame"), stage = root.querySelector(".story-stage");
+  const sheet = root.querySelector(".sheet"), sheetBox = root.querySelector(".sheet-box");
   const bars = root.querySelector(".story-bars"), flat = root.querySelector(".story-flat"), bg = root.querySelector(".story-bg");
   const pauseBtn = root.querySelector('[data-act="pause"]');
   const [prevBtn, nextBtn] = root.querySelectorAll(".story-step");
@@ -613,41 +643,47 @@ const Story = (() => {
   }
 
   function openSheet(key) {
-    if (!T[key]) return;
+    if (key !== "time" && !T[key]) return;
     sheetFor = key;
-    sheet.innerHTML = sheetHTML(T[key]);
+    sheetBox.innerHTML = key === "time" ? timeSheetHTML() : sheetHTML(T[key]);
     sheet.hidden = false;
     sheet.querySelector(".sheet-x").focus({ preventScroll: true });
   }
   function closeSheet() {
     if (!sheetFor) return;
     sheetFor = null;
-    sheet.hidden = true; sheet.innerHTML = "";
+    sheet.hidden = true; sheetBox.innerHTML = "";
     frame.focus({ preventScroll: true });
   }
 
-  // Tap the left third to go back, anywhere else to go forward; press and hold to pause.
+  // Tap anywhere: the left third of the window goes back, the rest goes forward; press and hold to pause.
   let holdTimer = 0, wasHeld = false;
-  const ignore = e => e.target.closest("button, .sheet");
-  frame.addEventListener("pointerdown", e => {
+  const ignore = e => e.target.closest("button, .sheet, .story-top");
+  root.addEventListener("pointerdown", e => {
     if (ignore(e)) return;
     wasHeld = false;
     holdTimer = setTimeout(() => { held = wasHeld = true; }, 220);
   });
-  frame.addEventListener("pointerup", e => {
+  root.addEventListener("pointerup", e => {
     if (ignore(e)) return;
     clearTimeout(holdTimer); held = false;
     if (wasHeld) return;
-    const r = frame.getBoundingClientRect();
-    if (e.clientX - r.left < r.width * .3) prev(); else next();
+    if (e.clientX < innerWidth * .3) prev(); else next();
   });
-  frame.addEventListener("pointercancel", () => { clearTimeout(holdTimer); held = false; });
-  frame.addEventListener("contextmenu", e => e.preventDefault());
+  root.addEventListener("pointercancel", () => { clearTimeout(holdTimer); held = false; });
+  root.addEventListener("contextmenu", e => { if (!ignore(e)) e.preventDefault(); });
 
   root.addEventListener("click", e => {
-    if (e.target === sheet) return closeSheet();  // tap outside the sheet's card
-    const tool = e.target.closest("[data-tool]");
-    if (tool) return openSheet(tool.dataset.tool);
+    if (e.target === sheet || e.target === sheetBox) return closeSheet();  // tap outside the sheet's card
+    const tool = e.target.closest("[data-tool], [data-sheet]");
+    if (tool) return openSheet(tool.dataset.tool || tool.dataset.sheet);
+    const hour = e.target.closest("[data-hour]");
+    if (hour) {  // show that hour's breakdown, and hold the card so it can be read
+      const card = hour.closest(".scard");
+      card.querySelectorAll("[data-hour]").forEach(b => b.classList.toggle("sel", b === hour));
+      card.querySelector(".hour-cap").innerHTML = hourCaption(+hour.dataset.hour);
+      return setPaused(true);
+    }
     const btn = e.target.closest("[data-act]");
     if (!btn) return;
     const act = btn.dataset.act;
