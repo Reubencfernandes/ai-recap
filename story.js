@@ -664,10 +664,6 @@ function storyCards() {
       <button class="s-link a" data-sheet="energy" style="--d:.6s">How this is estimated →</button>` });
   }
 
-  if (D.models.length) cards.push({ flat: "#ffa8c8", mq: D.models.slice(0, 5).map(m => prettyModel(m.name)), html: () => `
-    <p class="s-kick a">Your top models</p>
-    <ol class="rank">${D.models.slice(0, 6).map((m, i) => `<li class="a" ${d(.1 + i * .07)}><span class="n">${i + 1}</span><i class="dotc" style="--c:${color(m.tool)}"></i><span class="nm">${esc(prettyModel(m.name))}<em>${esc(toolName(m.tool))}</em></span><span class="v">${compact(m.count)}</span></li>`).join("")}</ol>
-    <p class="s-note a" ${d(.55)}>Ranked by how many of your prompts each one answered.</p>` });
 
   {
     const order = ["edit", "read", "shell", "search", "web", "mcp", "agents", "plan"];
@@ -682,9 +678,6 @@ function storyCards() {
       ${D.commands.length ? `<p class="s-p a" ${d(.55)}>Go-to command: <b class="mono">${esc(D.commands[0][0])}</b>, run ${full(D.commands[0][1])} times.</p>` : ""}` });
   }
 
-  if (D.projects.length) cards.push({ flat: "#b9f2dc", mq: D.projects.slice(0, 5).map(p => p.name), html: () => `
-    <p class="s-kick a">Where the work went</p>
-    <ol class="rank">${D.projects.slice(0, 5).map((p, i) => `<li class="a" ${d(.1 + i * .07)}><span class="n">${i + 1}</span><i></i><span class="nm">${esc(p.name)}</span><span class="v">${plural(p.sessions, "session")}</span></li>`).join("")}</ol>` });
 
   if (D.words.length > 5) {
     const words = D.words.slice(0, 20), max = words[0][1], min = words[words.length - 1][1], tk = D.talk;
@@ -803,17 +796,12 @@ const Story = (() => {
       </section>`).join("")}</div>
     <nav class="story-bars" aria-label="Cards">${cards.map((_, i) => `<button data-go="${i}" aria-label="Go to card ${i + 1}"><b></b></button>`).join("")}</nav>
     <div class="story-top"><span>AI Recap · ${esc(D.label)}</span><span class="story-count" aria-hidden="true"></span></div>
-    <div class="story-nav">
-      <button class="story-step" data-act="prev" aria-label="Previous card">${svgIcon("M5 15l7-7 7 7")}</button>
-      <button class="story-step" data-act="next" aria-label="Next card">${svgIcon("M5 9l7 7 7-7")}</button>
-    </div>
     <div class="sheet" hidden><div class="sheet-box"></div></div>
     <p class="story-hint">Scroll or use ↑ ↓ · tap logos, hours and bars for details</p>`;
   document.body.appendChild(root);
   const scroller = root.querySelector(".story-scroll"), secs = [...scroller.children];
   const bars = root.querySelector(".story-bars"), counter = root.querySelector(".story-count"), bg = root.querySelector(".story-bg");
   const sheet = root.querySelector(".sheet"), sheetBox = root.querySelector(".sheet-box");
-  const [prevBtn, nextBtn] = root.querySelectorAll(".story-step");
   const fl = fluid(bg, .35);
   if (!fl) root.classList.add("nofx");
   const shaderBg = cards.map(c => c.fluid ? { mode: c.fx || "liquid", rgb: c.fluid.map(hexRgb) } : null);
@@ -840,8 +828,6 @@ const Story = (() => {
     document.querySelector('meta[name="theme-color"]').content = c.flat || c.fluid[0];
     [...bars.children].forEach((b, j) => b.classList.toggle("done", j <= i));
     counter.textContent = `${String(i + 1).padStart(2, "0")} / ${cards.length}`;
-    prevBtn.disabled = i === 0;
-    nextBtn.disabled = i === cards.length - 1;
     history.replaceState(null, "", i ? `#${i}` : location.pathname + location.search);
   }
   // Glide to a card with an eased animation. `target` runs ahead of what's on screen, so quick
@@ -928,6 +914,36 @@ const Story = (() => {
     requestAnimationFrame(loop);
   }
 
+  // The prompts card's "In 2026 you sent" tag trails your cursor around the card, tilting as it
+  // swings, and floats back home when you leave the card or scroll. Mouse only.
+  const tag = root.querySelector(".stackcard .s-tag");
+  if (tag && !reduce) {
+    let x = 0, y = 0, tx = 0, ty = 0, rot = 0, raf = 0;
+    const tick = () => {
+      const px = x;
+      x += (tx - x) * .14; y += (ty - y) * .14;
+      rot += (Math.max(-14, Math.min(14, (x - px) * .5)) - rot) * .18;
+      const done = Math.abs(tx - x) + Math.abs(ty - y) < .3 && Math.abs(rot) < .05;
+      if (done) { x = tx; y = ty; rot = 0; }
+      tag.style.translate = x || y ? `${x.toFixed(1)}px ${y.toFixed(1)}px` : "";
+      tag.style.rotate = rot ? `${rot.toFixed(2)}deg` : "";
+      raf = done ? 0 : requestAnimationFrame(tick);
+    };
+    const kick = () => { if (!raf) raf = requestAnimationFrame(tick); };
+    const home = () => { if (tx || ty) { tx = ty = 0; kick(); } };
+    tag.closest(".slide").addEventListener("pointermove", e => {
+      if (e.pointerType !== "mouse" || sheetFor) return;
+      const r = tag.getBoundingClientRect(), w = tag.offsetWidth, h = tag.offsetHeight;
+      const hx = r.left + r.width / 2 - x, hy = r.top + r.height / 2 - y;  // its center at rest
+      const cx = Math.min(innerWidth - w / 2 - 12, Math.max(w / 2 + 12, e.clientX + 18 + w / 2));
+      const cy = Math.min(innerHeight - h / 2 - 12, Math.max(h / 2 + 12, e.clientY + 22 + h / 2));
+      tx = cx - hx; ty = cy - hy;
+      kick();
+    });
+    tag.closest(".slide").addEventListener("pointerleave", home);
+    scroller.addEventListener("scroll", home, { passive: true });
+  }
+
   const SHEETS = { time: timeSheetHTML, energy: energySheetHTML };
   function openSheet(key) {
     if (!SHEETS[key] && !T[key]) return;
@@ -959,8 +975,6 @@ const Story = (() => {
     const btn = e.target.closest("[data-act]");
     if (!btn) return;
     const act = btn.dataset.act;
-    if (act === "prev") step(-1);
-    if (act === "next") step(1);
     if (act === "sheet-close") closeSheet();
     if (act === "top") go(0);
     if (act === "poster") savePoster(btn);

@@ -24,28 +24,15 @@
   position: absolute; top: 30px; left: 24px; right: 24px; z-index: 6; display: flex; align-items: center; justify-content: space-between;
   font: 600 12px/1 var(--mono); letter-spacing: .16em; text-transform: uppercase; color: var(--ink-s); pointer-events: none;
 }
-.story-nav {
-  position: absolute; z-index: 5; top: 50%; transform: translateY(-50%); display: flex; flex-direction: column; gap: 14px;
-  right: max(16px, calc(50% - min(100vw, 62dvh, 560px) / 2 - 88px));
-}
 .story-ic { width: 40px; height: 40px; border: 0; border-radius: 50%; background: transparent; color: var(--ink-s); cursor: pointer; display: grid; place-items: center; }
 .story-ic svg { width: 18px; height: 18px; stroke: currentColor; stroke-width: 2.4; fill: none; stroke-linecap: round; stroke-linejoin: round; }
 .story-ic:hover { background: rgba(13,12,16,.08); }
-.story-step {
-  width: 52px; height: 52px; border-radius: 50%; border: 3px solid var(--ink-s); background: #fff; color: var(--ink-s);
-  cursor: pointer; display: grid; place-items: center; box-shadow: 4px 4px 0 var(--ink-s); transition: transform .12s, box-shadow .12s, opacity .2s;
-}
-.story-step svg { width: 22px; height: 22px; stroke: currentColor; stroke-width: 2.6; fill: none; stroke-linecap: round; stroke-linejoin: round; }
-.story-step:hover { transform: translate(-1px, -1px); box-shadow: 5px 5px 0 var(--ink-s); }
-.story-step:active { transform: translate(2px, 2px); box-shadow: 2px 2px 0 var(--ink-s); }
-.story-step:disabled { opacity: .3; cursor: default; transform: none; box-shadow: 4px 4px 0 var(--ink-s); }
 .story-hint {
   position: absolute; bottom: 10px; left: 50%; transform: translateX(-50%); z-index: 2; margin: 0; padding: 4px 12px; border-radius: 99px; white-space: nowrap;
   font: 500 12px var(--mono); color: rgba(13,12,16,.75); background: rgba(255,255,255,.55); pointer-events: none;
 }
 .story-ic:focus-visible, .story-btn:focus-visible, .rank-btn:focus-visible, .arc-tile:focus-visible, .tile-btn:focus-visible,
 .hbars button:focus-visible, .linkish:focus-visible, .s-link:focus-visible, .story-bars button:focus-visible { outline: 2px solid var(--ink-s); outline-offset: 3px; }
-.story-step:focus-visible { outline: 3px solid var(--ink-s); outline-offset: 4px; }
 
 .scard { position: absolute; inset: 0; z-index: 3; display: flex; flex-direction: column; justify-content: center; padding: 15cqh 7cqw 7cqh; }
 .scard.center { align-items: center; text-align: center; }
@@ -233,10 +220,11 @@
 .sheet[hidden] { display: none; }
 .sheet-box { container-type: inline-size; width: min(100vw, 62dvh, 560px); }
 .sheet-card {
-  position: relative; max-height: 86dvh; overflow-y: auto; background: #fff; color: var(--ink-s); font-family: "Figtree", var(--display);
+  position: relative; max-height: 86dvh; overflow-y: auto; scrollbar-width: none; overscroll-behavior: contain; background: #fff; color: var(--ink-s); font-family: "Figtree", var(--display);
   border: .6cqw solid var(--ink-s); border-bottom: 0; border-radius: 5cqw 5cqw 0 0; padding: 6cqw 6cqw 7cqw;
   animation: sheetUp .38s cubic-bezier(.2, .9, .2, 1);
 }
+.sheet-card::-webkit-scrollbar { display: none; }
 @keyframes sheetUp { from { transform: translateY(100%); } }
 .sheet-x { position: absolute; top: 3cqw; right: 3cqw; }
 .sheet-head { display: flex; align-items: center; gap: 4cqw; padding-right: 8cqw; }
@@ -270,6 +258,7 @@
 @keyframes rowIn { to { transform: none; } }
 .scard.stackcard { justify-content: space-between; padding: 12cqh 7cqw 9cqh; }
 .s-tag {
+  position: relative; z-index: 2; pointer-events: none; will-change: translate;
   align-self: flex-start; margin: 0; padding: 1.8cqw 3.4cqw; border-radius: 99px; background: #fff; border: .5cqw solid var(--ink-s);
   font: 600 3.1cqw/1 var(--mono); letter-spacing: .12em; text-transform: uppercase; box-shadow: .7cqw .7cqw 0 var(--ink-s);
 }
@@ -311,7 +300,7 @@
   .deco { display: none; }
   .story-bars { left: 10px; right: 10px; top: 6px; }
   .story-top { left: 16px; right: 16px; top: 26px; font-size: 11px; }
-  .story-nav, .story-hint { display: none; }
+  .story-hint { display: none; }
 }
 @media (prefers-reduced-motion: reduce) {
   .scard .a { opacity: var(--o, 1); transform: none; animation: none; }

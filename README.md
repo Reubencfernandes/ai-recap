@@ -60,9 +60,7 @@ It works the same on a phone.
 - your peak hour, busiest weekday and longest streak
 - tokens processed and which models consumed them
 - the energy behind them: an estimate of the electricity and GPU-hours your tokens took, in phone charges, km in an electric car and kettles boiled. Tap it for the breakdown by kind of token and by tool, plus CO₂, cooling water and how it's worked out
-- your top models
 - what your agents did: lines written, edits, file reads, shell commands and your go-to command
-- top projects
 - the words you use most
 - a coding personality
 - "Your year in pixels", dithered art generated from your numbers
