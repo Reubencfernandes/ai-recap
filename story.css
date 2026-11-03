@@ -296,6 +296,11 @@
 .slide.dark .story-frame { --ink-s: #f7f3ec; }
 .slide.dark .s-chip { background: rgba(255,255,255,.08); }
 .slide.dark .hl { background: #f7f3ec; color: #0d0c10; }
+.slide.dark .s-link { background: #f7f3ec; color: #0d0c10; box-shadow: none; }
+.slide.dark .s-box { background: rgba(4,5,14,.72); border-color: rgba(247,243,236,.6); box-shadow: none; }
+.energy .s-grid.three .s-box b { font-size: 6cqw; }
+.sheet-method p { font-size: 3.4cqw; line-height: 1.5; margin: 0 0 2.4cqw; }
+.sheet-method a { color: inherit; text-decoration-thickness: .3cqw; text-underline-offset: .6cqw; }
 .on-dark .story-top { color: #f7f3ec; }
 .on-dark .story-bars b { background: rgba(255,255,255,.22); }
 .on-dark .story-bars button:hover b { background: rgba(255,255,255,.45); }

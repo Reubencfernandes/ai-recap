@@ -147,8 +147,11 @@ class Tool:
         self.models = collections.Counter()
         self.actions = collections.Counter()
         self.commands = collections.Counter()
-        self.tokens = 0
-        self.output_tokens = 0
+        self.tokens = 0          # everything the model read or wrote, cache reads included
+        self.output_tokens = 0   # generated, reasoning included
+        self.input_tokens = 0    # fresh (uncached) input
+        self.cache_read = 0
+        self.cache_write = 0     # whatever's left of `tokens` is input the tool logs without a cache split
         self.lines = 0
         self.cost = 0.0
         self.extra = collections.Counter()
@@ -292,10 +295,13 @@ def collect_claude(win):
                     seen.add(mid)
                     u = msg.get("usage") or {}
                     out = u.get("output_tokens") or 0
-                    n = (u.get("input_tokens") or 0) + (u.get("cache_creation_input_tokens") or 0) \
-                        + (u.get("cache_read_input_tokens") or 0) + out
+                    fresh, cw, cr = (u.get(k) or 0 for k in ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens"))
+                    n = fresh + cw + cr + out
                     t.tokens += n
                     t.output_tokens += out
+                    t.input_tokens += fresh
+                    t.cache_write += cw
+                    t.cache_read += cr
                     model = msg.get("model")
                     if model and not model.startswith("<"):
                         t.model_tokens[model] += n
@@ -560,9 +566,13 @@ def collect_gemini(win, key="gemini", root=HOME / ".gemini" / "tmp"):
                     t.reply_model(sid, m["model"])
                 tk = m.get("tokens")
                 if isinstance(tk, dict):
-                    n = tk.get("total") or sum(v for k, v in tk.items() if isinstance(v, (int, float)))
+                    num = lambda k: tk.get(k) if isinstance(tk.get(k), (int, float)) else 0
+                    out, cached = num("output") + num("thoughts"), num("cached")
+                    n = num("total") or num("input") + num("tool") + out
                     t.tokens += n
-                    t.output_tokens += tk.get("output") or 0
+                    t.output_tokens += out
+                    t.cache_read += min(cached, max(0, n - out))
+                    t.input_tokens += max(0, n - out - cached)
                     t.model_tokens[m.get("model") or ""] += n
                 for tc in m.get("toolCalls") or []:
                     cat = cursor_category(tc.get("name") or "")
@@ -719,10 +729,9 @@ def collect_opencode(win):
     if db.exists():
         con = ro_connect(db)
         cols = {r[1] for r in con.execute("PRAGMA table_info(session)")}
-        tok = [c for c in ("tokens_input", "tokens_output", "tokens_reasoning", "tokens_cache_read", "tokens_cache_write") if c in cols]
+        tok = [c if c in cols else "0" for c in ("tokens_input", "tokens_output", "tokens_reasoning", "tokens_cache_read", "tokens_cache_write")]
         model_col = "model" if "model" in cols else "NULL"
-        for row in con.execute(f"SELECT id, parent_id, directory, title, time_created, cost, tokens_output, "
-                               f"{' + '.join(tok) or 0}, {model_col} FROM session"):
+        for row in con.execute(f"SELECT id, parent_id, directory, title, time_created, cost, {', '.join(tok)}, {model_col} FROM session"):
             sessions.append(row)
         msgs = con.execute("SELECT session_id, id, time_created, data FROM message").fetchall()
         parts = con.execute("SELECT session_id, message_id, data FROM part").fetchall()
@@ -735,7 +744,7 @@ def collect_opencode(win):
             except ValueError:
                 continue
             sessions.append((d.get("id"), d.get("parentID"), d.get("directory"), d.get("title"),
-                             (d.get("time") or {}).get("created"), 0, 0, 0, None))
+                             (d.get("time") or {}).get("created"), 0, 0, 0, 0, 0, 0, None))
         for f in st.glob("message/*/*.json"):
             try:
                 d = json.loads(f.read_text(encoding="utf-8"))
@@ -749,7 +758,7 @@ def collect_opencode(win):
                 continue
             parts.append((d.get("sessionID"), d.get("messageID"), json.dumps(d)))
     keep = {}
-    for sid, parent, directory, title, created, cost, out, total, model in sessions:
+    for sid, parent, directory, title, created, cost, fresh, out, reasoning, cr, cw, model in sessions:
         ts = to_seconds(created)
         if ts is None or ts not in win:
             continue
@@ -758,14 +767,19 @@ def collect_opencode(win):
             t.actions["agents"] += 1
         else:
             t.session(sid, ts, project_name(directory), title)
-        t.tokens += total or 0
-        t.output_tokens += out or 0
+        fresh, out, cr, cw = fresh or 0, (out or 0) + (reasoning or 0), cr or 0, cw or 0
+        total = fresh + out + cr + cw
+        t.tokens += total
+        t.output_tokens += out
+        t.input_tokens += fresh
+        t.cache_read += cr
+        t.cache_write += cw
         t.cost += cost or 0
         try:
             model = json.loads(model).get("id") if model else None
         except (ValueError, AttributeError):
             model = None
-        t.model_tokens[model_basename(model) or ""] += total or 0
+        t.model_tokens[model_basename(model) or ""] += total
     texts = collections.defaultdict(list)
     for sid, mid, raw in parts:
         if sid not in keep:
@@ -894,6 +908,9 @@ def cline_tasks(key, ext_id, win):
                     t.tokens += n
                     t.model_tokens[""] += n
                     t.output_tokens += u.get("tokensOut") or 0
+                    t.input_tokens += u.get("tokensIn") or 0
+                    t.cache_write += u.get("cacheWrites") or 0
+                    t.cache_read += u.get("cacheReads") or 0
                     t.cost += u.get("cost") or 0
                 elif ask == "tool":
                     try:
@@ -1097,13 +1114,35 @@ COLLECTORS = [collect_claude, collect_codex, collect_cursor, collect_copilot, co
 SNAPSHOT_FORMAT = "ai-recap-snapshot/1"
 
 
+# Electricity per million tokens, in Wh. A ballpark: labs don't publish this. These follow Simon P. Couch's
+# estimate for coding agents (simonpcouch.com/blog/2026-01-20-cc-impact), which starts from Epoch AI's
+# figure for a 100k-token GPT-4o query and splits it by the 1 : 5 : 0.1 : 1.25 ratio of API prices for
+# input, output, cache reads and cache writes. "unsplit" is for tools that log one total: a typical agent
+# mix, which is mostly cache reads (about 52 Wh/MTok in the author's own Claude Code logs, 69 in Couch's).
+WH_PER_MTOK = {"input": 390, "output": 1950, "cache_read": 39, "cache_write": 490, "unsplit": 60}
+
+
+def token_mix(t):
+    known = t.input_tokens + t.output_tokens + t.cache_read + t.cache_write
+    return {"input": t.input_tokens, "output": t.output_tokens, "cache_read": t.cache_read,
+            "cache_write": t.cache_write, "unsplit": max(0, t.tokens - known)}
+
+
+def energy_wh(mix):
+    return sum(n * WH_PER_MTOK[k] for k, n in mix.items()) / 1e6
+
+
+SUMMED = ("tokens", "output_tokens", "input_tokens", "cache_read", "cache_write", "lines", "cost")
+
+
 def tool_to_dict(t):
     return {
         "key": t.key, "sessions_only": t.sessions_only,
         "prompts": [[ts, (text or "")[:4000]] for ts, text in t.prompts],
         "sessions": t.sessions, "models": t.models, "actions": t.actions, "commands": t.commands,
         "model_tokens": t.model_tokens,
-        "tokens": t.tokens, "output_tokens": t.output_tokens, "lines": t.lines, "cost": t.cost,
+        "tokens": t.tokens, "output_tokens": t.output_tokens, "input_tokens": t.input_tokens,
+        "cache_read": t.cache_read, "cache_write": t.cache_write, "lines": t.lines, "cost": t.cost,
         "extra": {k: v for k, v in t.extra.items() if isinstance(v, int)},
     }
 
@@ -1115,7 +1154,7 @@ def tool_from_dict(d):
     t.sessions = d.get("sessions", {})
     for attr in ("models", "actions", "commands", "extra", "model_tokens"):
         setattr(t, attr, collections.Counter(d.get(attr, {})))
-    for attr in ("tokens", "output_tokens", "lines", "cost"):
+    for attr in SUMMED:
         setattr(t, attr, d.get(attr, 0))
     return t
 
@@ -1150,7 +1189,7 @@ def merge_devices(groups):
             m.sessions.update({f"{device}:{sid}": s for sid, s in t.sessions.items()})
             for attr in ("models", "actions", "commands", "extra", "model_tokens"):
                 getattr(m, attr).update(getattr(t, attr))
-            for attr in ("tokens", "output_tokens", "lines", "cost"):
+            for attr in SUMMED:
                 setattr(m, attr, getattr(m, attr) + getattr(t, attr))
     return list(merged.values()), devices
 
@@ -1208,10 +1247,14 @@ def demo_devices(win, seed=7):
                                 t.actions[cat] += n
                                 if cat == "shell" and n:
                                     t.commands[rnd.choice(cmds)] += n
-                            n = rnd.randint(30_000, 400_000)
-                            t.tokens += n
-                            t.model_tokens[model or ""] += n
-                            t.output_tokens += rnd.randint(500, 6000)
+                            n, out = rnd.randint(30_000, 400_000), rnd.randint(500, 6000)
+                            t.tokens += n + out
+                            t.model_tokens[model or ""] += n + out
+                            if key != "codex":
+                                t.output_tokens += out
+                                t.cache_read += int(n * .95)
+                                t.cache_write += int(n * .04)
+                                t.input_tokens += n - int(n * .95) - int(n * .04)
                             t.lines += rnd.randint(0, 40)
                 day += 86400
             if key == "claude":
@@ -1331,6 +1374,7 @@ def build_stats(tools, win, label, devices=()):
             "key": t.key, "name": t.name, "color": t.color,
             "sessions": len(t.sessions), "prompts": len(t.prompts), "sessions_only": t.sessions_only,
             "hours": round(hrs, 1), "tokens": t.tokens, "output_tokens": t.output_tokens,
+            "wh": round(energy_wh(token_mix(t)), 1), "unsplit_tokens": token_mix(t)["unsplit"],
             "lines": t.lines, "cost": round(t.cost, 2),
             "top_model": top_model[0][0] if top_model else None,
             "actions": dict(t.actions), "extra": {k: v for k, v in t.extra.items() if isinstance(v, int)},
@@ -1368,6 +1412,9 @@ def build_stats(tools, win, label, devices=()):
     models = sorted(({"name": m, "tool": t.key, "count": n, "tokens": t.model_tokens.get(m, 0)}
                      for t in tools for m, n in t.models.items()),
                     key=lambda m: -m["count"])[:8]
+    mix = collections.Counter()
+    for t in tools:
+        mix.update(token_mix(t))
     sum_hours = [sum(hours[k][h] for k in keys) for h in range(24)]
     sum_week = [sum(weekdays[k][d] for k in keys) for d in range(7)]
     avg_len = sorted(lengths)[len(lengths) // 2] if lengths else 0  # median: pasted files skew a mean
@@ -1398,6 +1445,7 @@ def build_stats(tools, win, label, devices=()):
         "models": models,
         "model_tokens": model_tokens[:12],
         "unattributed_tokens": max(0, unattributed),
+        "energy": {"wh": round(energy_wh(mix), 1), "mix": {k: mix[k] for k in WH_PER_MTOK}, "rates": WH_PER_MTOK},
         "commands": commands.most_common(8),
         "words": words.most_common(28),
         "talk": {"please": please, "thanks": thanks, "continue": cont, "avg_chars": round(avg_len),

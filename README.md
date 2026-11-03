@@ -30,21 +30,25 @@ The recap is a page of full-screen cards you scroll through. Each scroll, ↑ �
 - **a thermal heat map** for your hours
 - **a pixel-staircase frame** in your top tool's colors
 - **a night sky** with twinkling sparkles for your streak and personality
+- **electric arcs** behind the energy your tokens used
 - **your prompt count** stacked in sliding colored bands
 - **neon squiggles** for your words
 - **starbursts** around the summary
-- **flat pastels** for the rest It works the same on a phone.
+- **flat pastels** for the rest
+
+It works the same on a phone.
 
 **It opens on your tools:** an arc of app-icon tiles with each tool's real logo, your most-used tool at the top. Tap a logo (or any tool in the lineup) to open its details: prompts, sessions, hours, tokens, go-to model, top project, peak hour, busiest day, and tokens by model.
 
 **Tap your time for the detail:** the hours number opens a breakdown of your usage time, with hours by tool, a 24-hour chart split by tool, the week, and your longest session. On the peak-hour card, tap any hour to see which tools you used then.
 
 <p>
-  <img src="docs/card-stack.png" width="190" alt="Prompts as a number stack">
-  <img src="docs/card-tokens.png" width="190" alt="Tokens by model">
-  <img src="docs/card-stars.png" width="190" alt="Streak under a night sky">
-  <img src="docs/card-tool.png" width="190" alt="A tool's details">
-  <img src="docs/card-summary.png" width="190" alt="Summary with starbursts">
+  <img src="docs/card-stack.png" width="160" alt="Prompts as a number stack">
+  <img src="docs/card-tokens.png" width="160" alt="Tokens by model">
+  <img src="docs/card-energy.png" width="160" alt="Energy used, over electric arcs">
+  <img src="docs/card-stars.png" width="160" alt="Streak under a night sky">
+  <img src="docs/card-tool.png" width="160" alt="A tool's details">
+  <img src="docs/card-summary.png" width="160" alt="Summary with starbursts">
 </p>
 
 **The cards cover:**
@@ -55,6 +59,7 @@ The recap is a page of full-screen cards you scroll through. Each scroll, ↑ �
 - a calendar colored by each day's top tool
 - your peak hour, busiest weekday and longest streak
 - tokens processed and which models consumed them
+- the energy behind them: an estimate of the electricity and GPU-hours your tokens took, in phone charges, km in an electric car and kettles boiled. Tap it for the breakdown by kind of token and by tool, plus CO₂, cooling water and how it's worked out
 - your top models
 - what your agents did: lines written, edits, file reads, shell commands and your go-to command
 - top projects
@@ -62,7 +67,7 @@ The recap is a page of full-screen cards you scroll through. Each scroll, ↑ �
 - a coding personality
 - "Your year in pixels", dithered art generated from your numbers
 
-**Save art / Save poster** draws a 1080×1920 image you can post. It has your pixel art, your totals, **tokens consumed by each model**, and your top tools with their logos. It's drawn on a canvas in your browser, with no upload and no third-party script.
+**Save art / Save poster** draws a 1080×1920 image you can post. It has your pixel art, your totals (energy included), **tokens consumed by each model**, and your top tools with their logos. It's drawn on a canvas in your browser, with no upload and no third-party script.
 
 <img src="docs/poster.png" width="360" alt="The shareable poster">
 
@@ -130,6 +135,23 @@ The default period is the current calendar year.
 - **Active hours** add up the time between events in a session, but count at most 10 minutes for any single gap, so a session left open overnight doesn't count as hours of work.
 - **Models** are ranked by how many of your prompts each one answered.
 - **Tokens** include cache reads, so they are large. That's how much context your agents actually processed. Each tool's tokens are credited to the model that used them. Claude Code and Gemini CLI log this per reply, while Codex, OpenCode and Crush log it per session. Cline-style extensions don't record the model, so their tokens show as "Model not recorded". Cursor, Copilot and Kiro don't log tokens at all.
+
+### Energy
+
+Labs don't publish how much electricity a token takes, so the energy card is a ballpark. Each kind of token gets a rate, in Wh per million tokens:
+
+| Fresh input | Output (reasoning included) | Cache read | Cache write | Logged as one total |
+|---|---|---|---|---|
+| 390 | 1,950 | 39 | 490 | 60 |
+
+- **Where the rates come from:** they follow [Simon P. Couch's estimate for coding agents](https://simonpcouch.com/blog/2026-01-20-cc-impact/). It starts from [Epoch AI's](https://epoch.ai/gradient-updates/how-much-energy-does-chatgpt-use) figure for a long (100k-token) query and splits it in the 1 : 5 : 0.1 : 1.25 ratio of API prices for input, output, cache reads and cache writes.
+- **Why cache reads still add up:** agents re-read their whole context on every step, so cache reads are most of an agent's tokens even though each one is cheap.
+- **Tools that log one total:** Codex logs a single total and Crush doesn't record caching. Their tokens get a typical agent mix of 60 Wh per million. For comparison, Claude Code logs work out to about 52, and Couch's median session to about 69.
+- **The range:** with shorter contexts the rates are about half, and the sheet shows that range.
+- **The comparisons:** a GPU-hour is a busy datacenter GPU drawing about 1 kW with its share of the server. CO₂ uses a world-average grid of about 470 g per kWh ([Ember](https://ember-energy.org/latest-insights/global-electricity-review-2025/)). Cooling water is about 1.1 L per kWh, from [Google's Gemini measurements](https://arxiv.org/abs/2508.15734). A typical chatbot question is about 0.3 Wh.
+- **What's not counted:** training the models, your own computer and the network.
+
+The rates are in `WH_PER_MTOK` in `ai_recap.py` if you want to plug in your own.
 
 ## Project layout
 

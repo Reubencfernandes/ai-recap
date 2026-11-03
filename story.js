@@ -17,6 +17,7 @@ const PAL = {
 const HEAT = ["#ffd9ef", "#ff7ab8", "#ff4d2e", "#ffd23f"];       // thermal: cool pink to hot yellow
 const NIGHT = ["#07071a", "#2a1450", "#ff5fa2", "#fff7d6"];      // stars: sky, horizon, glow, starlight
 const NIGHT_TEAL = ["#050b16", "#10314a", "#38e1c6", "#fff7d6"];
+const VOLT = ["#04050e", "#1a1158", "#36d4ff", "#fff4b8"];       // electric: night, indigo glow, arc halo, arc core
 const pixelPal = c => [mixHex(c, "#ffffff", .82), mixHex(c, "#ffffff", .12), c, mixHex(c, "#140a33", .65)];
 const activity = t => t.sessions_only ? t.sessions : t.prompts;
 const TIERS = [["Base", PAL.base, .25], ["Push", PAL.push, .6], ["All-Out", PAL.allout, 1]];
@@ -27,14 +28,15 @@ const cssFluid = p => `radial-gradient(55% 45% at 25% 20%, ${p[1]}, transparent 
 const sTile = (t, cls = "") => `<span class="s-tile ${cls}" style="--c:${t.color}">${logo(t)}</span>`;
 const fitBig = s => `--fs:${Math.min(32, 150 / String(s).length).toFixed(1)}cqw`;
 
-/* Animated backgrounds drawn by one WebGL canvas behind the page. Four styles:
+/* Animated backgrounds drawn by one WebGL canvas behind the page. Five styles:
    liquid  - domain-warped noise, after the "Base / Push / All-Out" intensity cards
    thermal - drifting heat blobs through a heat-map palette, like a thermal camera
    pixel   - stepped "staircase" frames flowing out from a solid center, after Wrapped 2024
    stars   - a night sky with twinkling stars, four-point sparkles and a glowing horizon
+   volt    - electric arcs crawling across the dark, for the energy card
    Each section on screen is drawn into its own strip (scissor), so two different
    backgrounds can share the screen mid-scroll, and each pattern moves with its section. */
-const BG_MODES = { liquid: 0, thermal: 1, pixel: 2, stars: 3 };
+const BG_MODES = { liquid: 0, thermal: 1, pixel: 2, stars: 3, volt: 4 };
 function fluid(canvas, res = .5) {  // res: render scale; soft backgrounds don't need full resolution
   const gl = canvas.getContext("webgl", { antialias: false, depth: false, alpha: false });
   if (!gl) return null;
@@ -117,10 +119,29 @@ function fluid(canvas, res = .5) {  // res: render scale; soft backgrounds don't
       return col;
     }
 
+    vec3 volt(vec2 fc) {
+      vec2 p = (fc - .5 * uRes) / uRes.y;
+      float t = uTime * .2, px = 1. / uRes.y;
+      vec3 col = mix(uC0, uC1, .6 * smoothstep(.95, 0., length(p * vec2(.75, 1.))));
+      float calm = mix(.32, 1., max(smoothstep(.2, .6, abs(p.x)), smoothstep(.36, .5, abs(p.y))));  // quieter behind the text
+      for (int i = 0; i < 3; i++) {
+        float k = float(i), sc = (1.5 + k * .45) * 1.3;
+        vec2 q = p * (1.5 + k * .45) + vec2(k * 4.7, -t * (.8 + k * .3));
+        vec2 r = q * 1.3 + 1.7 * vec2(fbm(q + t), fbm(q + vec2(3.3, 7.1) - t));
+        float e = 2. * px * sc, f = fbm(r) - .5;
+        vec2 g = vec2(fbm(r + vec2(e, 0.)) - .5 - f, fbm(r + vec2(0., e)) - .5 - f) / e;
+        float d = abs(f) / max(length(g), .3) / (px * sc);           // distance to the arc in pixels, so arcs stay thin
+        float pulse = calm * (.55 + .3 * sin(uTime * (.8 + k * .35) + k * 2.1));
+        col += uC2 * (3. / (d + 3.)) * .22 * pulse;                  // the halo
+        col += uC3 * smoothstep(1.5, .2, d) * .75 * pulse;           // the hot core
+      }
+      return col;
+    }
+
     void main() {
       vec2 fc = gl_FragCoord.xy;
       fc.y += uShift;  // section-local coordinates, so a pattern scrolls with its section
-      vec3 col = uMode < .5 ? liquid(fc) : uMode < 1.5 ? thermal(fc) : uMode < 2.5 ? pixelFrame(fc) : stars(fc);
+      vec3 col = uMode < .5 ? liquid(fc) : uMode < 1.5 ? thermal(fc) : uMode < 2.5 ? pixelFrame(fc) : uMode < 3.5 ? stars(fc) : volt(fc);
       col += (h(gl_FragCoord.xy + fract(uTime)) - .5) * .035;
       gl_FragColor = vec4(col, 1.);
     }`;
@@ -273,7 +294,7 @@ const tokenRows = (limit = 5) => {
 const tokHTML = (rows, anim, fmt = compact) => {
   const max = Math.max(1, ...rows.map(r => r.n));
   return `<div class="tok">${rows.map((r, i) => `<div class="tok-row ${anim ? "a" : ""}" style="--d:${(.25 + i * .06).toFixed(2)}s">
-    <span class="nm">${esc(r.name)}${r.tool ? ` <em>${esc(toolName(r.tool))}</em>` : ""}</span><span class="v">${fmt(r.n)}</span>
+    <span class="nm">${esc(r.name)}${r.sub ? ` <em>${esc(r.sub)}</em>` : r.tool ? ` <em>${esc(toolName(r.tool))}</em>` : ""}</span><span class="v">${fmt(r.n)}</span>
     <i class="tok-bar"><b style="width:${Math.max(2, r.n / max * 100).toFixed(1)}%;background:${r.color}"></b></i></div>`).join("")}</div>`;
 };
 
@@ -364,6 +385,52 @@ function sheetHTML(t) {  // a tool's details, opened from its logo
   </div>`;
 }
 
+/* Energy: what processing your tokens took in the data center. ai_recap.py does the estimate
+   (per-token rates and their sources are documented there); this turns it into things you know. */
+const EN = D.energy || { wh: 0, mix: {}, rates: {} };
+const kWh = EN.wh / 1000;
+const num1 = n => n >= 100 ? full(n) : n >= 10 ? n.toFixed(1).replace(/\.0$/, "") : n.toFixed(n >= 1 ? 1 : 2).replace(/\.?0+$/, "");
+const energyParts = wh => wh >= 1e6 ? [wh / 1e6, "MWh"] : wh >= 1000 ? [wh / 1000, "kWh"] : [wh, "Wh"];
+const many = n => n >= 10 ? full(n) : num1(n);
+const energyStr = wh => { const [v, u] = energyParts(wh); return `${num1(v)} ${u}`; };
+const energyRange = (lo, hi) => { const [a, ua] = energyParts(lo), [b, ub] = energyParts(hi); return ua === ub ? `${many(a)}–${many(b)} ${ub}` : `${many(a)} ${ua} – ${many(b)} ${ub}`; };
+fmtFns.num1 = num1;
+const EQUIV = {  // Wh for one of each
+  phone: 15,     // a full smartphone charge, losses included
+  ev: 170,       // a kilometer in an electric car
+  kettle: 100,   // boiling a liter of water
+  query: .3,     // a typical chatbot question (Epoch AI, Google and OpenAI all put it near 0.3 Wh)
+};
+const GPU_KW = 1, CO2_KG_PER_KWH = .47, WATER_L_PER_KWH = 1.1;  // a busy H100 with its server share; world grid (Ember); on-site cooling (Google)
+const gpuHours = kWh / GPU_KW;
+const asSpan = h => h >= 24 * 60 ? `${num1(h / 24 / 30.4)} months` : h >= 48 ? `${full(h / 24)} days` : `${num1(h)} hours`;
+const kg = x => x >= 1000 ? `${many(x / 1000)} t` : x >= 1 ? `${many(x)} kg` : `${full(x * 1000)} g`;
+const liters = x => x >= 1000 ? `${many(x / 1000)} m³` : `${many(x)} L`;
+const MIX = [["output", "Generated", "#ff5fa2"], ["cache_write", "Cache writes", "#ffd84a"], ["input", "Fresh input", "#56c8f0"],
+  ["cache_read", "Cache reads", "#8b5cf6"], ["unsplit", "Logged as one total", "#b9b4a6"]];
+
+function energySheetHTML() {
+  const r = EN.rates, mix = MIX.filter(([k]) => EN.mix[k]).map(([k, name, c]) => ({
+    name, sub: `${compact(EN.mix[k])} × ${full(r[k])} Wh/M`, n: EN.mix[k] * r[k] / 1e6, color: c })).sort((a, b) => b.n - a.n);
+  const byTool = D.tools.filter(t => t.wh >= 1).sort((a, b) => b.wh - a.wh).map(t => ({ name: t.name, sub: `${compact(t.tokens)} tokens`, n: t.wh, color: t.color }));
+  const unsplit = D.tools.filter(t => t.unsplit_tokens >= t.tokens / 2 && t.tokens).map(t => t.name);
+  return `<div class="sheet-card" role="dialog" aria-modal="true" aria-label="Your energy estimate">
+    <button class="story-ic sheet-x" data-act="sheet-close" aria-label="Close">${ICON.close}</button>
+    <div class="sheet-head"><div><p class="s-kick">Estimated from your tokens</p><h2>About ${energyStr(EN.wh)}</h2></div></div>
+    <div class="sheet-stats">${[["GPU-hours", many(gpuHours)], ["CO₂", kg(kWh * CO2_KG_PER_KWH)], ["Cooling water", liters(kWh * WATER_L_PER_KWH)],
+      ["Chatbot questions", compact(EN.wh / EQUIV.query)]].map(([l, v]) => `<div><b>${v}</b><span>${l}</span></div>`).join("")}</div>
+    <p class="s-kick sheet-sub">By kind of token</p>${tokHTML(mix, false, energyStr)}
+    ${byTool.length > 1 ? `<p class="s-kick sheet-sub">By tool</p>${tokHTML(byTool, false, energyStr)}` : ""}
+    <p class="s-kick sheet-sub">How it's estimated</p>
+    <div class="sheet-method">
+      <p>Every kind of token gets a rate. Writing a token costs about 5× reading one, and re-reading a cached token about a tenth, the same ratios as API prices. Agents re-read your whole context on every step, so cache reads add up even though each one is cheap.</p>
+      <p>The rates follow <a href="https://simonpcouch.com/blog/2026-01-20-cc-impact/" target="_blank" rel="noopener">Simon P. Couch's estimate for coding agents</a>, built on <a href="https://epoch.ai/gradient-updates/how-much-energy-does-chatgpt-use" target="_blank" rel="noopener">Epoch AI's</a> figures for long prompts. ${unsplit.length ? `${esc(unsplit.join(" and "))} ${unsplit.length > 1 ? "don't" : "doesn't"} log which tokens were cached, so ${unsplit.length > 1 ? "they get" : "it gets"} a typical agent mix of ${r.unsplit} Wh per million. ` : ""}With shorter contexts the rates are about half, so call it <b>${energyRange(EN.wh * .51, EN.wh)}</b>.</p>
+      <p>GPU-hours assume a busy datacenter GPU draws about 1 kW with its share of the server. CO₂ uses the world-average grid, about 470 g per kWh (Ember). Water is on-site cooling, about 1.1 L per kWh (Google's Gemini figures). Training the models, your own computer and the network aren't counted.</p>
+    </div>
+    <p class="s-note">Labs don't publish per-token energy, so treat this as a ballpark.</p>
+  </div>`;
+}
+
 /* The shareable summary card */
 const summaryHTML = id => `<div class="sum" id="${id}">
   <div class="sum-art"><canvas width="${128 * 6}" height="${72 * 6}"></canvas></div>
@@ -430,14 +497,18 @@ async function poster() {
 
   // headline numbers
   y += artH + 40 + 36;
-  const stats = [[tot.prompts ? "PROMPTS" : "SESSIONS", compact(tot.prompts || tot.sessions)], ["SESSIONS", full(tot.sessions)],
+  const [ev, eu] = energyParts(EN.wh);
+  const stats = [[tot.prompts ? "PROMPTS" : "SESSIONS", compact(tot.prompts || tot.sessions)],
+    EN.wh >= 1 ? ["ENERGY", num1(ev), eu] : ["SESSIONS", full(tot.sessions)],
     ["ACTIVE HOURS", fmtFns.hours(tot.hours)], ["TOKENS", tot.tokens ? compact(tot.tokens) : "–"]];
   const sw = (W - 2 * M - 3 * 22) / 4;
-  stats.forEach(([l, v], i) => {
+  stats.forEach(([l, v, unit], i) => {
     const x = M + i * (sw + 22);
     panel(x, y, sw, 156, "#fff", 22, 8);
     text(l, x + 20, y + 44, font(600, 20, true), INK, "left", sw - 40);
-    text(v, x + 20, y + 124, font(900, 60), INK, "left", sw - 40);
+    g.font = font(900, unit ? 52 : 60); const vw = Math.min(g.measureText(v).width, sw - 40);
+    text(v, x + 20, y + 124, font(900, unit ? 52 : 60), INK, "left", sw - 40);
+    if (unit) text(unit, x + 26 + vw, y + 124, font(700, 26), INK, "left", Math.max(0, sw - 46 - vw));
   });
 
   // tokens by model (or prompts by model when no tool reported tokens); at most 6 rows so the page always fits
@@ -577,6 +648,21 @@ function storyCards() {
     <p class="s-p a" style="margin-top:1.4cqh;--d:.2s">About <b>${compact(tot.tokens / 780000)}×</b> the length of <i>War and Peace</i>. Here's which models read it:</p>
     ${tokHTML(tokenRows(5), true)}
     ${tot.cost >= 1 ? `<p class="s-note a" ${d(.6)}>At API prices, Claude Code alone would have cost $${full(tot.cost)}.</p>` : ""}` });
+
+  if (EN.wh >= 1) {
+    const [v, unit] = energyParts(EN.wh);
+    cards.push({ fluid: VOLT, fx: "volt", dark: true, cls: "energy", html: () => `
+      <p class="s-kick a">The energy behind it</p>
+      <p class="s-big a" style="--fs:${String(num1(v)).length > 4 ? 25 : 32}cqw;--d:.1s"><span data-count="${v}" data-fmt="num1">${num1(v)}</span><small>${unit}</small></p>
+      <h2 class="s-h a" ${d(.2)}>of electricity, give or take.</h2>
+      <p class="s-p a" ${d(.3)}>Your ${compact(tot.tokens)} tokens kept about <b>${many(gpuHours)} GPU-hours</b> of datacenter compute busy: one GPU flat out for ${asSpan(gpuHours)}.</p>
+      <div class="s-grid three">
+        <div class="s-box a" ${d(.4)}><b>${many(EN.wh / EQUIV.phone)}</b><span>phone charges</span></div>
+        <div class="s-box a" ${d(.45)}><b>${many(EN.wh / EQUIV.ev)}</b><span>km in an electric car</span></div>
+        <div class="s-box a" ${d(.5)}><b>${many(EN.wh / EQUIV.kettle)}</b><span>kettles boiled</span></div>
+      </div>
+      <button class="s-link a" data-sheet="energy" style="--d:.6s">How this is estimated →</button>` });
+  }
 
   if (D.models.length) cards.push({ flat: "#ffa8c8", mq: D.models.slice(0, 5).map(m => prettyModel(m.name)), html: () => `
     <p class="s-kick a">Your top models</p>
@@ -842,10 +928,11 @@ const Story = (() => {
     requestAnimationFrame(loop);
   }
 
+  const SHEETS = { time: timeSheetHTML, energy: energySheetHTML };
   function openSheet(key) {
-    if (key !== "time" && !T[key]) return;
+    if (!SHEETS[key] && !T[key]) return;
     sheetFor = key;
-    sheetBox.innerHTML = key === "time" ? timeSheetHTML() : sheetHTML(T[key]);
+    sheetBox.innerHTML = SHEETS[key] ? SHEETS[key]() : sheetHTML(T[key]);
     sheet.hidden = false;
     sheet.querySelector(".sheet-x").focus({ preventScroll: true });
   }
