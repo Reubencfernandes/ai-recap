@@ -63,9 +63,9 @@ It works the same on a phone.
 - what your agents did: lines written, edits, file reads, shell commands and your go-to command
 - the words you use most
 - a coding personality
-- "Your year in pixels", dithered art generated from your numbers
+- "Your year in pixels", dithered art drawn from your usage. Each tool is a stroke: thicker for more use, longer the longer it stayed in your rotation, placed left to right by when you used it and top to bottom by time of day, tilted up if your use grew and curlier if you used it at all hours. Heavier years glitter more.
 
-**Save art / Save poster** draws a 1080×1920 image you can post. It has your pixel art, your totals (energy included), **tokens consumed by each model**, and your top tools with their logos. It's drawn on a canvas in your browser, with no upload and no third-party script.
+**Save art / Save poster** draws a 1080×1920 image you can post. It has your pixel art, your prompts, active hours, tokens and energy, and the model that used the most tokens. It's drawn on a canvas in your browser, with no upload and no third-party script.
 
 <img src="docs/poster.png" width="360" alt="The shareable poster">
 

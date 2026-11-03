@@ -209,16 +209,45 @@ const rng = seed => () => {
 };
 const HALO = ["#1f2bff", "#1f2bff", "#21c9e8", "#1f2bff", "#21c9e8", "#ff2fd0", "#1f2bff", "#33d35a"];
 
-function pixelArt(canvas, W, H, ySpan = [.18, .82]) {  // ySpan: vertical band stroke centers may use
+function pixelArt(canvas, W, H, ySpan = [.18, .82], grow = 1.5) {  // ySpan: vertical band stroke centers may use; grow: how far a small composition may be scaled up to fill the frame
   const rnd = rng(hashStr(`${D.label}|${tot.prompts}|${tot.sessions}|${D.tools.map(t => t.key).join()}|${W}x${H}`));
   const tools = D.tools.slice(0, 6), total = tools.reduce((a, t) => a + activity(t), 0) || 1;
   const unit = Math.min(W, H);
+  // Every stroke is one of your tools, drawn from how you used it:
+  //   thickness     how much you used it (its share of your activity)
+  //   length        how long it stayed in your rotation (first day to last)
+  //   left to right when in the period you used it (its average day)
+  //   top to bottom what time of day (its average hour: 5 AM at the top, late nights at the bottom)
+  //   tilt          up if you used it more as time went on, down if it faded
+  //   curl          straight if you always used it at the same hours, curly if at all hours
+  // The only randomness is a small wobble, seeded by your totals, so the same usage draws the same picture.
+  const start = parseDay(D.range[0]).getTime(), span = Math.max(864e5, parseDay(D.range[1]).getTime() - start);
+  const profile = t => {
+    const days = [];
+    let n = 0, sx = 0, first = 1, last = 0;
+    for (const [day, by] of Object.entries(D.daily)) {
+      const c = by[t.key];
+      if (!c) continue;
+      const x = Math.min(1, Math.max(0, (parseDay(day).getTime() - start) / span));
+      days.push([x, c]); n += c; sx += c * x; first = Math.min(first, x); last = Math.max(last, x);
+    }
+    let early = 0, late = 0, hx = 0, hy = 0, hn = 0;
+    for (const [x, c] of days) if (x < (first + last) / 2) early += c; else late += c;
+    (D.hours[t.key] || []).forEach((c, h) => { const a = h / 12 * Math.PI; hx += c * Math.cos(a); hy += c * Math.sin(a); hn += c; });
+    return {
+      when: n ? sx / n : .5, stay: n ? last - first : .3,
+      trend: n && last > first ? (late - early) / (late + early) : 0,
+      hour: hn ? (Math.atan2(hy, hx) / Math.PI * 12 + 24) % 24 : 12,
+      focus: hn ? Math.hypot(hx, hy) / hn : 0,  // 1 when every prompt came at the same hour
+    };
+  };
   const paths = tools.map(t => {
-    const w = Math.sqrt(activity(t) / total);
-    const len = unit * (.35 + .9 * w), th = unit * (.045 + .11 * w);
-    // Grow the stroke out from a center point that sits inside the canvas, so big strokes stay visible
-    const cx0 = W * (.22 + .56 * rnd()), cy0 = H * (ySpan[0] + (ySpan[1] - ySpan[0]) * rnd()), ang0 = rnd() * Math.PI * 2;
-    const bend = (rnd() - .5) * .36, pts = [];
+    const pf = profile(t), w = Math.sqrt(activity(t) / total);
+    const len = unit * (.25 + .7 * w + .4 * pf.stay), th = unit * (.045 + .11 * w);
+    const cx0 = W * (.15 + .7 * pf.when) + (rnd() - .5) * unit * .08;
+    const cy0 = H * (ySpan[0] + (ySpan[1] - ySpan[0]) * ((pf.hour + 19) % 24) / 24) + (rnd() - .5) * unit * .08;
+    const ang0 = -pf.trend * .8 + (rnd() - .5) * .5;
+    const bend = (pf.hour < 12 ? 1 : -1) * (.06 + .34 * (1 - pf.focus)), pts = [];
     for (const dir of [1, -1]) {
       let x = cx0, y = cy0, ang = ang0 + (dir < 0 ? Math.PI : 0);
       for (let k = 0; k <= 8; k++) {
@@ -232,8 +261,8 @@ function pixelArt(canvas, W, H, ySpan = [.18, .82]) {  // ySpan: vertical band s
   const all = paths.flat(), reach = 2.2;  // a stroke's dither and halo show out to about 2.2x its radius
   const minX = Math.min(...all.map(p => p[0] - p[2] * reach)), maxX = Math.max(...all.map(p => p[0] + p[2] * reach));
   const minY = Math.min(...all.map(p => p[1] - p[2] * reach)), maxY = Math.max(...all.map(p => p[1] + p[2] * reach));
-  const box = [W * .05, H * Math.max(.03, ySpan[0] - .12), W * .95, H * Math.min(.97, ySpan[1] + .12)];
-  const k = Math.min(1.5, (box[2] - box[0]) / (maxX - minX), (box[3] - box[1]) / (maxY - minY));
+  const box = [W * .05, H * Math.max(.07, ySpan[0] - .12), W * .95, H * Math.min(.95, ySpan[1] + .12)];  // clear of the header
+  const k = Math.min(grow, (box[2] - box[0]) / (maxX - minX), (box[3] - box[1]) / (maxY - minY));
   const fx0 = (minX + maxX) / 2, fy0 = (minY + maxY) / 2, tx = (box[0] + box[2]) / 2, ty = (box[1] + box[3]) / 2;
   const strokes = tools.map((t, i) => {
     const pts = paths[i].map(([x, y, r]) => [tx + (x - fx0) * k, ty + (y - fy0) * k, r * k]);
@@ -249,6 +278,7 @@ function pixelArt(canvas, W, H, ySpan = [.18, .82]) {  // ySpan: vertical band s
     }
     return { color: t.color, body, halo, core: i < 2, seed: i * 5 };
   });
+  const sparkle = [.4, .55, .72][TIER];  // the more you used AI, the more the halos glitter
   function draw(p = 1, target = canvas) {
     const ctx = target.getContext("2d"), cs = target.width / W;
     ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, target.width, target.height);
@@ -259,7 +289,7 @@ function pixelArt(canvas, W, H, ySpan = [.18, .82]) {  // ySpan: vertical band s
         const s = strokes[k], f = s.body[i] * p, h = s.halo[i] * p;
         if (s.core && f * 1.5 - .62 > th) col = "#0d0c10";
         else if (f * 1.2 - .14 > th) col = s.color;
-        else if (!col && s.halo[i] > .2 && s.body[i] < .5 && h * .55 > th) col = HALO[(x * 7 + y * 13 + s.seed) % HALO.length];
+        else if (!col && s.halo[i] > .2 && s.body[i] < .5 && h * sparkle > th) col = HALO[(x * 7 + y * 13 + s.seed) % HALO.length];
       }
       if (col) { ctx.fillStyle = col; ctx.fillRect(Math.floor(x * cs), Math.floor(y * cs), Math.ceil(cs), Math.ceil(cs)); }
     }
@@ -447,17 +477,6 @@ const summaryHTML = id => `<div class="sum" id="${id}">
 </div>`;
 
 /* ---------- the poster: a 1080x1920 image of your art and stats, drawn directly on a canvas ---------- */
-function logoImage(t) {  // a standalone SVG of one sprite logo, ready for drawImage
-  const sym = document.getElementById("logo-" + t.key), defs = document.querySelector("body > svg defs");
-  if (!sym) return Promise.resolve(null);
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${sym.getAttribute("viewBox")}" width="120" height="120">${defs ? defs.outerHTML : ""}${sym.innerHTML}</svg>`;
-  return new Promise(ok => {
-    const im = new Image();
-    im.onload = () => ok(im); im.onerror = () => ok(null);
-    im.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg);
-  });
-}
-
 async function poster() {
   if (document.fonts && document.fonts.ready) await document.fonts.ready;
   const W = 1080, H = 1920, M = 64, INK = "#0d0c10";
@@ -479,73 +498,54 @@ async function poster() {
 
   g.fillStyle = "#a7e5ee"; g.fillRect(0, 0, W, H);
   text(`AI RECAP · ${D.label.toUpperCase()}`, M, 96, font(600, 28, true));
-  text("GENERATED LOCALLY", W - M, 96, font(600, 28, true), INK, "right");
   text(isYear ? `Your ${D.label} in AI` : `Your ${period} in AI`, M, 210, font(900, 100), INK, "left", W - 2 * M);
   g.font = font(800, 38);
   const tag = D.archetype.title, tw = g.measureText(tag).width + 44;
   g.fillStyle = INK; path(M, 240, tw, 62, 31); g.fill();
   text(tag, M + 22, 284, font(800, 38), "#fff");
 
-  // the pixel art
+  // the pixel art across the full width, drawn at a whole 8 px per art pixel so every square stays crisp
   let y = 336;
-  const artH = 460, artW = artH * 16 / 9;  // keep the art's own 16:9 shape
-  panel(M, y, W - 2 * M, artH + 40);
-  const art = document.createElement("canvas"); art.width = 128 * 7; art.height = 72 * 7;
-  pixelArt(art, 128, 72).draw(1);
+  const PX = 8, pad = 18, gw = Math.floor((W - 2 * M - 2 * pad) / PX), gh = 84;
+  panel(M, y, W - 2 * M, gh * PX + 2 * pad);
+  const art = document.createElement("canvas"); art.width = gw * PX; art.height = gh * PX;
+  pixelArt(art, gw, gh, [.12, .88], 4).draw(1);
   g.imageSmoothingEnabled = false;
-  g.drawImage(art, (W - artW) / 2, y + 20, artW, artH);
+  g.drawImage(art, Math.round((W - art.width) / 2), y + pad);
 
-  // headline numbers
-  y += artH + 40 + 36;
+  // the headline numbers, two by two
+  y += gh * PX + 2 * pad + 36;
   const [ev, eu] = energyParts(EN.wh);
-  const stats = [[tot.prompts ? "PROMPTS" : "SESSIONS", compact(tot.prompts || tot.sessions)],
-    EN.wh >= 1 ? ["ENERGY", num1(ev), eu] : ["SESSIONS", full(tot.sessions)],
-    ["ACTIVE HOURS", fmtFns.hours(tot.hours)], ["TOKENS", tot.tokens ? compact(tot.tokens) : "–"]];
-  const sw = (W - 2 * M - 3 * 22) / 4;
-  stats.forEach(([l, v, unit], i) => {
-    const x = M + i * (sw + 22);
-    panel(x, y, sw, 156, "#fff", 22, 8);
-    text(l, x + 20, y + 44, font(600, 20, true), INK, "left", sw - 40);
-    g.font = font(900, unit ? 52 : 60); const vw = Math.min(g.measureText(v).width, sw - 40);
-    text(v, x + 20, y + 124, font(900, unit ? 52 : 60), INK, "left", sw - 40);
-    if (unit) text(unit, x + 26 + vw, y + 124, font(700, 26), INK, "left", Math.max(0, sw - 46 - vw));
+  const stats = [[tot.prompts ? "PROMPTS" : "SESSIONS", full(tot.prompts || tot.sessions)], ["ACTIVE HOURS", fmtFns.hours(tot.hours)],
+    ["TOKENS", tot.tokens ? compact(tot.tokens) : "–"], ["ENERGY", EN.wh >= 1 ? num1(ev) : "–", EN.wh >= 1 ? eu : ""]];
+  const gap = 24, sw = (W - 2 * M - gap) / 2, sh = 176;
+  stats.forEach(([label, v, unit], i) => {
+    const x = M + (i % 2) * (sw + gap), ty = y + Math.floor(i / 2) * (sh + gap);
+    panel(x, ty, sw, sh, "#fff", 24, 8);
+    text(label, x + 30, ty + 52, font(600, 24, true));
+    g.font = font(900, 92); const vw = Math.min(g.measureText(v).width, sw - 60);
+    text(v, x + 30, ty + 146, font(900, 92), INK, "left", sw - 60);
+    if (unit) text(unit, x + 42 + vw, ty + 146, font(800, 40), INK, "left", Math.max(0, sw - 72 - vw));
   });
+  y += 2 * sh + gap + 36;
 
-  // tokens by model (or prompts by model when no tool reported tokens); at most 6 rows so the page always fits
-  y += 156 + 36;
-  const rows = tot.tokens ? tokenRows(5) : D.models.slice(0, 6).map(m => ({ name: prettyModel(m.name), tool: m.tool, n: m.count, color: color(m.tool) }));
-  const rowH = 70, ph = 92 + rows.length * rowH + 10;
-  panel(M, y, W - 2 * M, ph);
-  text(tot.tokens ? "TOKENS BY MODEL" : "PROMPTS BY MODEL", M + 34, y + 58, font(600, 26, true));
-  const maxN = Math.max(1, ...rows.map(r => r.n)), inner = W - 2 * M - 68;
-  rows.forEach((r, i) => {
-    const ry = y + 92 + i * rowH;
-    g.fillStyle = r.color; g.beginPath(); g.arc(M + 48, ry + 22, 13, 0, Math.PI * 2); g.fill();
-    g.lineWidth = 4; g.strokeStyle = INK; g.stroke();
-    g.font = font(800, 34); const nameMax = inner - 260;
-    const name = fit(r.name, nameMax); text(name, M + 76, ry + 34, font(800, 34), INK, "left", nameMax);
-    if (r.tool) { const nw = g.measureText(name).width; text(toolName(r.tool), M + 90 + nw, ry + 34, font(500, 22, true), "rgba(13,12,16,.55)", "left", Math.max(0, nameMax - nw - 14)); }
-    text(compact(r.n), W - M - 34, ry + 34, font(600, 30, true), INK, "right");
-    g.fillStyle = "rgba(13,12,16,.08)"; path(M + 34, ry + 48, inner, 14, 7); g.fill();
-    g.fillStyle = r.color; path(M + 34, ry + 48, Math.max(14, inner * r.n / maxN), 14, 7); g.fill();
-    g.lineWidth = 3; g.strokeStyle = INK; path(M + 34, ry + 48, inner, 14, 7); g.stroke();
-  });
-
-  // top tools with their logos
-  y += ph + 56;
-  text("TOP TOOLS", M, y, font(600, 26, true));
-  const tools = D.tools.slice(0, 6), imgs = await Promise.all(tools.map(logoImage));
-  const tile = 96, gap = (W - 2 * M - tools.length * tile) / Math.max(1, tools.length - 1);
-  tools.forEach((t, i) => {
-    const x = M + i * (tile + Math.min(gap, 70)), ty = y + 24;
-    g.shadowColor = t.color; g.shadowBlur = 28;
-    panel(x, ty, tile, tile, "#fff", 24, 6);
-    g.shadowBlur = 0;
-    if (imgs[i]) g.drawImage(imgs[i], x + 16, ty + 16, tile - 32, tile - 32);
-    else text(MONO[t.key] || t.name[0], x + tile / 2, ty + 64, font(900, 40), INK, "center");
-    text(`${Math.round(activity(t) / allActivity * 100)}%`, x + tile / 2, ty + tile + 40, font(600, 24, true), INK, "center");
-  });
-  text("Made with AI Recap · from logs on my own computer", W / 2, H - 36, font(500, 24, true), "rgba(13,12,16,.6)", "center");
+  // the model that did the most: by tokens when tools report them, else by prompts answered
+  const mt = D.model_tokens[0], mp = D.models[0];
+  const top = tot.tokens && mt ? { name: mt.name, tool: mt.tool, n: mt.tokens, of: tot.tokens, what: "tokens" }
+    : mp ? { name: mp.name, tool: mp.tool, n: mp.count, of: tot.prompts || 1, what: "prompts" } : null;
+  if (top) {
+    const pw = W - 2 * M, share = Math.min(1, top.n / Math.max(1, top.of));
+    panel(M, y, pw, 262);
+    text(top.what === "tokens" ? "TOP MODEL BY TOKENS" : "TOP MODEL", M + 34, y + 58, font(600, 26, true));
+    g.fillStyle = color(top.tool); g.beginPath(); g.arc(M + 54, y + 120, 18, 0, Math.PI * 2); g.fill();
+    g.lineWidth = 5; g.strokeStyle = INK; g.stroke();
+    text(prettyModel(top.name), M + 90, y + 142, font(900, 64), INK, "left", pw - 124);
+    text(`${toolName(top.tool)} · ${compact(top.n)} ${top.what} · ${Math.round(share * 100)}% of all`, M + 34, y + 196, font(500, 26, true), "rgba(13,12,16,.65)", "left", pw - 68);
+    g.fillStyle = "rgba(13,12,16,.08)"; path(M + 34, y + 218, pw - 68, 16, 8); g.fill();
+    g.fillStyle = color(top.tool); path(M + 34, y + 218, Math.max(16, (pw - 68) * share), 16, 8); g.fill();
+    g.lineWidth = 3; g.strokeStyle = INK; path(M + 34, y + 218, pw - 68, 16, 8); g.stroke();
+  }
+  text("Made with AI Recap", W / 2, H - 56, font(500, 24, true), "rgba(13,12,16,.6)", "center");
   return c;
 }
 
@@ -702,16 +702,17 @@ function storyCards() {
   cards.push({ flat: "#ffffff", cls: "paper", bleed: true, html: () => `
     <div class="px-cap a" ${d(.6)}>
       <p class="s-kick">Your year in pixels</p>
-      <p class="s-p">Each stroke is one of your tools, sized by how much you used it. Nobody else gets this exact picture.</p>
+      <p class="s-p">Each stroke is one of your tools. Thicker means more use, left to right is when you used it, higher is earlier in the day, and it tilts up if your use grew. Nobody else gets this picture.</p>
       <div class="px-legend">${tools.slice(0, 6).map(t => `<span><i style="--c:${t.color}"></i>${esc(t.name)}</span>`).join("")}</div>
       <button class="story-btn sm" data-act="poster">Save art</button>
     </div>`,
     after: el => {  // the art fills the whole section, at the section's own shape
-      if (!art) {
-        const sec = el.closest(".slide"), cv = sec.querySelector(".px-full"), aspect = sec.clientWidth / sec.clientHeight;
+      const sec = el.closest(".slide"), cv = sec.querySelector(".px-full"), aspect = sec.clientWidth / sec.clientHeight;
+      if (!art || Math.abs(aspect - art.aspect) > .03) {  // redraw at the new shape after a resize or rotation
         const H = aspect < 1 ? 128 : 90, W = Math.round(H * aspect);
         cv.width = W * 6; cv.height = H * 6;
         art = pixelArt(cv, W, H, [.14, .56]);
+        art.aspect = aspect;
       }
       art.reveal();
     } });
@@ -724,7 +725,7 @@ function storyCards() {
 
   cards.push({ flat: "#ff8a3d", art: "burst", cls: "sumcard", html: () => `
     <div class="a">${summaryHTML("storySummary")}</div>
-    <div class="story-actions a" ${d(.3)}><button class="story-btn" data-act="poster" title="A 1080×1920 image with your art, tokens by model and top tools">Save poster</button><button class="story-btn ghost" data-act="top">Back to top</button></div>`,
+    <div class="story-actions a" ${d(.3)}><button class="story-btn" data-act="poster" title="A 1080×1920 image with your art, prompts, hours, tokens, energy and top model">Save poster</button><button class="story-btn ghost" data-act="top">Back to top</button></div>`,
     after: el => { if (!el.dataset.drawn) { el.dataset.drawn = 1; pixelArt(el.querySelector(".sum-art canvas"), 128, 72).draw(1); } } });
 
   return cards;
