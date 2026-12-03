@@ -1,0 +1,29 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "ai-recap"
+version = "0.1.0"
+description = "Your year of AI coding, wrapped."
+readme = "README.md"
+requires-python = ">=3.8"
+license = "MIT"
+license-files = ["LICENSE"]
+keywords = ["ai", "claude-code", "codex", "cursor", "copilot", "wrapped", "year-in-review"]
+
+[project.urls]
+Homepage = "https://github.com/Reubencfernandes/ai-recap"
+
+[project.scripts]
+ai-recap = "ai_recap.ai_recap:main"
+
+# The files sit at the top of the repo so `python ai_recap.py` keeps working.
+# When installed, they all go in one `ai_recap` folder together.
+[tool.setuptools]
+packages = ["ai_recap"]
+package-dir = { "ai_recap" = "." }
+include-package-data = false
+
+[tool.setuptools.package-data]
+ai_recap = ["template.html", "story.css", "story.js", "logos.svg"]

@@ -28,6 +28,9 @@ from pathlib import Path
 HOME = Path.home()
 APPDATA = Path(os.environ.get("APPDATA", HOME / "AppData" / "Roaming"))
 HERE = Path(__file__).resolve().parent
+# From a checkout the page goes next to the code (it's in .gitignore). Once installed,
+# that would be inside site-packages, so it goes in the home folder instead.
+OUT_DIR = HERE if (HERE / "pyproject.toml").exists() else Path.home() / ".ai-recap"
 
 IDLE_GAP = 10 * 60  # a pause longer than this ends an "active" stretch
 TOOL_META = {
@@ -1465,7 +1468,7 @@ def main():
     g.add_argument("--year", type=int, help="calendar year to recap (default: this year)")
     g.add_argument("--days", type=int, help="recap the last N days instead")
     g.add_argument("--all", action="store_true", help="everything on disk")
-    ap.add_argument("--out", default=str(HERE / "recap.html"))
+    ap.add_argument("--out", metavar="FILE", default=str(OUT_DIR / "recap.html"), help="where to save the page (default: %(default)s)")
     ap.add_argument("--json", help="also write the raw stats here")
     ap.add_argument("--no-open", action="store_true", help="don't open the page when done")
     ap.add_argument("--export", metavar="FILE", help="save this computer's data as a snapshot to merge elsewhere, then exit")
@@ -1474,6 +1477,7 @@ def main():
     ap.add_argument("--demo", action="store_true", help="render with made-up sample data instead of your logs")
     ap.add_argument("--scan", metavar="DIR", nargs="+", default=[], help="extra project folders to search for Aider/Crush logs")
     args = ap.parse_args()
+    command = "python ai_recap.py" if ap.prog.endswith(".py") else ap.prog
     EXTRA_DIRS.extend(args.scan)
 
     now = time.time()
@@ -1511,7 +1515,7 @@ def main():
                     "tools": [tool_to_dict(t) for t in tools]}
             Path(args.export).write_text(json.dumps(snap, ensure_ascii=False), encoding="utf-8")
             print(f"\nSaved snapshot to {Path(args.export).resolve()}\n"
-                  f"Copy it to your main computer and run:  python ai_recap.py --merge {Path(args.export).name}")
+                  f"Copy it to your main computer and run:  {command} --merge {Path(args.export).name}")
             return
 
         groups = [(args.device, tools)] if tools else []
@@ -1534,6 +1538,7 @@ def main():
     html = re.sub(r"/\*@include ([\w.-]+)\*/", lambda m: (HERE / m.group(1)).read_text(encoding="utf-8"), html)
     html = html.replace("/*__RECAP_DATA__*/null", data)
     out = Path(args.out)
+    out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(html, encoding="utf-8")
     if args.json:
         Path(args.json).write_text(json.dumps(stats, indent=2, ensure_ascii=False), encoding="utf-8")

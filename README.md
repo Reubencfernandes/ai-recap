@@ -16,7 +16,18 @@ cd ai-recap
 python ai_recap.py            # macOS/Linux: python3 ai_recap.py
 ```
 
-Your recap opens in the browser. To see what it looks like before running it on your own data:
+Your recap opens in the browser.
+
+To get an `ai-recap` command you can run from any folder, install it:
+
+```bash
+pip install git+https://github.com/Reubencfernandes/ai-recap.git
+ai-recap
+```
+
+The command takes the same options and saves the page to `.ai-recap/recap.html` in your home folder.
+
+To see what it looks like before running it on your own data:
 
 ```bash
 python ai_recap.py --demo
