@@ -242,7 +242,7 @@ def collect_claude(win):
     if not root.is_dir():
         return None
     t = Tool("claude")
-    seen, cost, lines = set(), {}, {}
+    seen, cost, lines, by_day = set(), {}, {}, {}
     wanted = tuple('{"type":"%s"' % w for w in ("user", "assistant", "cost-state", "ai-title"))
     for f in root.rglob("*.jsonl"):
         sub = "subagents" in f.parts
@@ -306,6 +306,10 @@ def collect_claude(win):
                     t.cache_write += cw
                     t.cache_read += cr
                     model = msg.get("model")
+                    day = dt.datetime.fromtimestamp(ts).date().isoformat()
+                    by_day.setdefault(day, collections.Counter())
+                    by_day[day].update({"input": fresh, "output": out, "cache_read": cr, "cache_write": cw,
+                                        "@" + (model if model and not model.startswith("<") else ""): n})
                     if model and not model.startswith("<"):
                         t.model_tokens[model] += n
                         if not sub:
@@ -315,7 +319,67 @@ def collect_claude(win):
             t.sessions[sid]["title"] = title
     t.cost = sum(cost.values())
     t.lines = sum(lines.values())
+    if t.sessions:
+        use_claude_stats(t, win, by_day)
     return t if t.sessions else None
+
+
+CLAUDE_SPLIT = (("input", "inputTokens"), ("output", "outputTokens"),
+                ("cache_read", "cacheReadInputTokens"), ("cache_write", "cacheCreationInputTokens"))
+
+
+def use_claude_stats(t, win, by_day):
+    """Report Claude's tokens the way Claude Code's own /stats does.
+
+    Claude Code keeps running totals in ~/.claude/stats-cache.json, and those survive after old session
+    logs are cleaned up, so they're the full count. Days the cache covers come from it; days after its last
+    update (usually today) come from the logs. Left untouched when the cache is missing or unreadable.
+    """
+    try:
+        stats = json.loads((HOME / ".claude" / "stats-cache.json").read_text(encoding="utf-8"))
+        last = stats["lastComputedDate"]
+        daily = {r["date"]: r["tokensByModel"] for r in stats.get("dailyModelTokens") or []}
+        usage = stats.get("modelUsage") or {}
+        first = parse_iso(stats.get("firstSessionDate"))
+    except (OSError, ValueError, KeyError, TypeError):
+        return
+
+    def in_win(day):
+        start = dt.datetime.fromisoformat(day).timestamp()
+        return start in win and (start + 86399) in win
+
+    whole = first is not None and first in win and in_win(last) and usage
+    models, split = collections.Counter(), collections.Counter()
+    if whole:  # the window covers every day Claude has counted: use its exact totals and split
+        for m, u in usage.items():
+            models[m] += sum(u.get(k) or 0 for _, k in CLAUDE_SPLIT)
+            for ours, theirs in CLAUDE_SPLIT:
+                split[ours] += u.get(theirs) or 0
+    else:  # part of the history: daily totals, split in Claude's overall proportions
+        for day, by_model in daily.items():
+            if day <= last and in_win(day):
+                models.update({m: n or 0 for m, n in by_model.items()})
+        total_all = sum(u.get(k) or 0 for u in usage.values() for _, k in CLAUDE_SPLIT)
+        for ours, theirs in CLAUDE_SPLIT:
+            share = sum(u.get(theirs) or 0 for u in usage.values()) / total_all if total_all else 0
+            split[ours] = round(sum(models.values()) * share)
+    if not models:
+        return
+    for day, c in by_day.items():  # newer than the cache: count from the logs
+        if day > last:
+            for k, n in c.items():
+                if k.startswith("@"):
+                    models[k[1:]] += n
+                else:
+                    split[k] += n
+    total = sum(models.values())
+    if total <= t.tokens:
+        return
+    t.tokens = total
+    t.input_tokens, t.output_tokens = split["input"], split["output"]
+    t.cache_read, t.cache_write = split["cache_read"], split["cache_write"]
+    t.model_tokens = collections.Counter({m: n for m, n in models.items() if m})
+    t.model_tokens[""] += models.get("", 0)
 
 
 def _latest(root, pattern):
@@ -353,6 +417,9 @@ def collect_codex(win):
             f"SELECT id, created_at, source, cwd, title, {model_col}, tokens_used FROM threads"):
         if created not in win:
             continue
+        # Every thread's tokens count, Codex's own reviewers included: they ran on your account too.
+        t.tokens += tokens or 0
+        t.model_tokens[model or ""] += tokens or 0
         if "guardian" in (source or ""):
             t.extra["auto_reviews"] += 1  # Codex's own approval reviewer, not you
             continue
@@ -363,8 +430,6 @@ def collect_codex(win):
         else:
             t.session(tid, created, project_name(cwd), title)
         threads[tid] = (model, is_sub)
-        t.tokens += tokens or 0
-        t.model_tokens[model or ""] += tokens or 0
     con.close()
 
     hist = _latest(root, "thread_history_*.sqlite")
