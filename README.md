@@ -34,6 +34,23 @@ This opens the same recap in your browser, where you can also save the poster.
 
 Either way, the web page is also saved to `.ai-recap/recap.html` in your home folder.
 
+### On a Mac
+
+Macs block `pip install` into the system's Python, so use **pipx**, which gives `ai-recap` its own space. In Terminal:
+
+```bash
+brew install pipx        # needs Homebrew: https://brew.sh
+pipx ensurepath          # then close and reopen Terminal
+pipx install ai-recap
+ai-recap
+```
+
+To update later: `pipx upgrade ai-recap`.
+
+No Homebrew? Use Apple's Python instead: `python3 -m pip install --user -U ai-recap`. If `ai-recap` then says "command not found", run it as `~/Library/Python/3.*/bin/ai-recap`, or add that folder to your PATH.
+
+For the best colors, use iTerm2, Ghostty or another terminal with 24-bit color. Apple's Terminal app works too, with slightly fewer colors.
+
 **Without installing:** clone the repo and run the file directly. It takes the same options.
 
 ```bash
