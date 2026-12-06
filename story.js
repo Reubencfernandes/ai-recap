@@ -29,7 +29,7 @@ const sTile = (t, cls = "") => `<span class="s-tile ${cls}" style="--c:${t.color
 const fitBig = s => `--fs:${Math.min(32, 150 / String(s).length).toFixed(1)}cqw`;
 
 /* Animated backgrounds drawn by one WebGL canvas behind the page. Five styles:
-   liquid  - domain-warped noise, after the "Base / Push / All-Out" intensity cards
+   liquid  - domain-warped noise, faster and wilder the more you used AI
    thermal - drifting heat blobs through a heat-map palette, like a thermal camera
    pixel   - stepped "staircase" frames flowing out from a solid center, after Wrapped 2024
    stars   - a night sky with twinkling stars, four-point sparkles and a glowing horizon
@@ -316,11 +316,15 @@ const allActivity = D.tools.reduce((a, t) => a + activity(t), 0) || 1;
 const svgIcon = d => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>`;
 const ICON = { close: svgIcon("M6 6l12 12M18 6L6 18") };
 // Token rows: which models consumed your tokens, with anything a tool didn't attribute shown separately
-const tokenRows = (limit = 5) => {
-  const rows = D.model_tokens.slice(0, limit).map(m => ({ name: prettyModel(m.name), tool: m.tool, n: m.tokens, color: color(m.tool) }));
-  if (D.unattributed_tokens > 0) rows.push({ name: "Model not recorded", tool: null, n: D.unattributed_tokens, color: "#b9b4a6" });
+// Tokens by model: all time when the stats have it (the tokens card), else this period
+const tokenRows = (limit = 5, life = false) => {
+  const all = life && D.lifetime_model_tokens, list = all ? D.lifetime_model_tokens : D.model_tokens;
+  const rest = all ? D.lifetime_unattributed_tokens : D.unattributed_tokens;
+  const rows = list.slice(0, limit).map(m => ({ name: prettyModel(m.name), tool: m.tool, n: m.tokens, color: color(m.tool) }));
+  if (rest > 0) rows.push({ name: "Model not recorded", tool: null, n: rest, color: "#b9b4a6" });
   return rows;
 };
+const lifeTokens = tot.lifetime_tokens || tot.tokens;  // every token your tools have logged, from any date
 const tokHTML = (rows, anim, fmt = compact) => {
   const max = Math.max(1, ...rows.map(r => r.n));
   return `<div class="tok">${rows.map((r, i) => `<div class="tok-row ${anim ? "a" : ""}" style="--d:${(.25 + i * .06).toFixed(2)}s">
@@ -347,20 +351,6 @@ function calendarGrid() {  // 12 months x 31 days, each day colored by its top t
     }
   }
   return `<div class="cal">${html}</div>`;
-}
-
-// The logo arc on the opening card: your most-used tool at the top, the rest alternating outward
-function arcHTML() {
-  const tools = D.tools.slice(0, 11), N = tools.length, mid = Math.floor((N - 1) / 2), R = 40;
-  const span = N > 1 ? Math.min(200, 36 * (N - 1)) : 0;
-  return tools.map((t, k) => {
-    const slot = mid + Math.ceil(k / 2) * (k % 2 ? 1 : -1);
-    const th = (90 + span / 2 - (N > 1 ? slot * span / (N - 1) : 0)) * Math.PI / 180;
-    const x = 50 + R * Math.cos(th), y = R * Math.sin(th);
-    return `<button class="arc-tile" data-tool="${t.key}" aria-label="${esc(t.name)} details"
-      style="left:${x.toFixed(2)}cqw;top:calc(52cqh - ${y.toFixed(2)}cqw);--rot:${((th * 180 / Math.PI - 90) * -.4).toFixed(1)}deg">
-      <span class="a" style="--d:${(.15 + k * .07).toFixed(2)}s">${sTile(t, "md")}</span></button>`;
-  }).join("");
 }
 
 // What one hour of the day looked like: total and the tools behind it
@@ -471,7 +461,7 @@ const summaryHTML = id => `<div class="sum" id="${id}">
   <div class="sum-stats">
     <div><p class="s-kick">${tot.prompts ? "Prompts" : "Sessions"}</p><b>${compact(tot.prompts || tot.sessions)}</b></div>
     <div><p class="s-kick">Hours</p><b>${fmtFns.hours(tot.hours)}</b></div>
-    <div><p class="s-kick">Tokens</p><b>${tot.tokens ? compact(tot.tokens) : "–"}</b></div>
+    <div><p class="s-kick">All-time tokens</p><b>${lifeTokens ? compact(lifeTokens) : "–"}</b></div>
   </div>
   <div class="sum-foot"><span>AI Recap</span><span>${esc(D.label)}</span></div>
 </div>`;
@@ -517,7 +507,7 @@ async function poster() {
   y += gh * PX + 2 * pad + 36;
   const [ev, eu] = energyParts(EN.wh);
   const stats = [[tot.prompts ? "PROMPTS" : "SESSIONS", full(tot.prompts || tot.sessions)], ["ACTIVE HOURS", fmtFns.hours(tot.hours)],
-    ["TOKENS", tot.tokens ? compact(tot.tokens) : "–"], ["ENERGY", EN.wh >= 1 ? num1(ev) : "–", EN.wh >= 1 ? eu : ""]];
+    ["ALL-TIME TOKENS", lifeTokens ? compact(lifeTokens) : "–"], ["ENERGY", EN.wh >= 1 ? num1(ev) : "–", EN.wh >= 1 ? eu : ""]];
   const gap = 24, sw = (W - 2 * M - gap) / 2, sh = 176;
   stats.forEach(([label, v, unit], i) => {
     const x = M + (i % 2) * (sw + gap), ty = y + Math.floor(i / 2) * (sh + gap);
@@ -529,9 +519,10 @@ async function poster() {
   });
   y += 2 * sh + gap + 36;
 
-  // the model that did the most: by tokens when tools report them, else by prompts answered
-  const mt = D.model_tokens[0], mp = D.models[0];
-  const top = tot.tokens && mt ? { name: mt.name, tool: mt.tool, n: mt.tokens, of: tot.tokens, what: "tokens" }
+  // the model that did the most: by all-time tokens when tools report them (like the tokens box), else by prompts answered
+  const life = D.lifetime_model_tokens && D.lifetime_model_tokens.length;
+  const mt = (life ? D.lifetime_model_tokens : D.model_tokens)[0], mp = D.models[0];
+  const top = lifeTokens && mt ? { name: mt.name, tool: mt.tool, n: mt.tokens, of: life ? lifeTokens : tot.tokens, what: "tokens" }
     : mp ? { name: mp.name, tool: mp.tool, n: mp.count, of: tot.prompts || 1, what: "prompts" } : null;
   if (top) {
     const pw = W - 2 * M, share = Math.min(1, top.n / Math.max(1, top.of));
@@ -573,12 +564,11 @@ function storyCards() {
   const d = s => `style="--d:${s}s"`;
 
   cards.push({ fluid: TIERS[TIER][1], cls: "intro", html: () => `
-    <div class="arc">${arcHTML()}</div>
     <div class="intro-copy">
       <p class="s-kick a">${isYear ? "Your year with AI" : "Your AI recap"}</p>
       <h1 class="s-title a" style="--d:.1s">AI Recap ${esc(D.label)}</h1>
       <p class="s-p a" ${d(.25)}><b>${plural(tools.length, "tool")}</b>, <b>${full(tot.prompts || tot.sessions)} ${tot.prompts ? "prompts" : "sessions"}</b> and <b>${plural(tot.active_days, "active day")}</b>${D.devices.length ? ` on ${D.devices.length} devices` : ""}.</p>
-      <p class="s-hint a" ${d(.6)}>Tap a logo to open it<br>Scroll to start ↓</p>
+      <p class="s-hint a" ${d(.6)}>Scroll to start ↓</p>
     </div>` });
 
   if (tot.prompts) cards.push({ flat: "#ffe45c", art: "stack", artText: full(tot.prompts), cls: "stackcard", html: () => `
@@ -595,13 +585,6 @@ function storyCards() {
     ${D.longest_session && D.longest_session.hours >= .5 ? `<div class="s-box a" ${d(.4)}><p class="s-kick">Longest session</p>
       <p class="s-p"><b>${esc(D.longest_session.title || D.longest_session.project || "Untitled")}</b> in ${esc(toolName(D.longest_session.tool))}: ${D.longest_session.hours.toFixed(1)} hours on ${niceDate(D.longest_session.date)}.</p></div>` : ""}
     <button class="s-link a" data-sheet="time" style="--d:.5s">See your time in detail →</button>` });
-
-  cards.push({ fluid: TIERS[TIER][1], html: () => `
-    <p class="s-kick a">Your intensity</p>
-    <h2 class="s-h a" style="margin-top:0;--d:.1s">You went <span class="hl">${TIERS[TIER][0]}</span>.</h2>
-    <div class="tiers a" ${d(.25)}>${TIERS.map(([name, pal], i) => `<div class="tier ${i === TIER ? "me" : ""}" style="--g:${cssFluid(pal)}">${i === TIER ? "<em>You</em>" : ""}<span>${name}</span></div>`).join("")}</div>
-    <p class="s-p a" ${d(.4)}><b>${full(perDay)}</b> ${tot.prompts ? "prompts" : "sessions"}${tot.hours ? ` and <b>${(tot.hours / Math.max(1, tot.active_days)).toFixed(1)}</b> active hours` : ""} on an average active day. The gradients in this recap move at your tier's pace.</p>
-    <p class="s-note a" ${d(.5)}>Base: under 8 a day · Push: 8 to 20 · All-Out: 20+</p>` });
 
   if (tools.length > 1) cards.push({ flat: "#c9e4ff", mq: tools.map(t => t.name), html: () => `
     <p class="s-kick a">Your AI lineup</p>
@@ -642,12 +625,12 @@ function storyCards() {
     <h2 class="s-h a" ${d(.2)}>days in a row.</h2>
     <p class="s-p a" ${d(.35)}>${niceDate(D.streak.start)} to ${niceDate(D.streak.end)}, without missing a day.${D.streak.current > 1 ? ` You're on a <b>${D.streak.current}-day streak</b> right now.` : ""}</p>` });
 
-  if (tot.tokens) cards.push({ fluid: PAL.sun, html: () => `
-    <p class="s-kick a">Tokens processed</p>
-    <p class="s-big a" style="--fs:24cqw;--d:.1s"><span data-count="${tot.tokens}" data-fmt="compact">${compact(tot.tokens)}</span></p>
-    <p class="s-p a" style="margin-top:1.4cqh;--d:.2s">About <b>${compact(tot.tokens / 780000)}×</b> the length of <i>War and Peace</i>. Here's which models read it:</p>
-    ${tokHTML(tokenRows(5), true)}
-    ${tot.cost >= 1 ? `<p class="s-note a" ${d(.6)}>At API prices, Claude Code alone would have cost $${full(tot.cost)}.</p>` : ""}` });
+  if (lifeTokens) cards.push({ fluid: PAL.sun, html: () => `
+    <p class="s-kick a">Tokens processed, all time</p>
+    <p class="s-big a" style="--fs:24cqw;--d:.1s"><span data-count="${lifeTokens}" data-fmt="compact">${compact(lifeTokens)}</span></p>
+    <p class="s-p a" style="margin-top:1.4cqh;--d:.2s">About <b>${compact(lifeTokens / 780000)}×</b> the length of <i>War and Peace</i>.${D.label === "All time" ? "" : ` ${compact(tot.tokens) === compact(lifeTokens) ? "All" : `<b>${compact(tot.tokens)}</b>`} of them ${isYear ? "in " + esc(D.label) : "in the " + esc(period)}.`} Here's which models read them:</p>
+    ${tokHTML(tokenRows(4, true), true)}
+    ${tot.cost >= 1 ? `<p class="s-note a" ${d(.6)}>At API prices, Claude Code alone would have cost $${full(tot.cost)} ${isYear ? "in " + esc(D.label) : "over the " + esc(period)}.</p>` : ""}` });
 
   if (EN.wh >= 1) {
     const [v, unit] = energyParts(EN.wh);
@@ -655,7 +638,7 @@ function storyCards() {
       <p class="s-kick a">The energy behind it</p>
       <p class="s-big a" style="--fs:${String(num1(v)).length > 4 ? 25 : 32}cqw;--d:.1s"><span data-count="${v}" data-fmt="num1">${num1(v)}</span><small>${unit}</small></p>
       <h2 class="s-h a" ${d(.2)}>of electricity, give or take.</h2>
-      <p class="s-p a" ${d(.3)}>Your ${compact(tot.tokens)} tokens kept about <b>${many(gpuHours)} GPU-hours</b> of datacenter compute busy: one GPU flat out for ${asSpan(gpuHours)}.</p>
+      <p class="s-p a" ${d(.3)}>Your ${compact(tot.tokens)} tokens ${isYear ? "in " + esc(D.label) : "over the " + esc(period)} kept about <b>${many(gpuHours)} GPU-hours</b> of datacenter compute busy: one GPU flat out for ${asSpan(gpuHours)}.</p>
       <div class="s-grid three">
         <div class="s-box a" ${d(.4)}><b>${many(EN.wh / EQUIV.phone)}</b><span>phone charges</span></div>
         <div class="s-box a" ${d(.45)}><b>${many(EN.wh / EQUIV.ev)}</b><span>km in an electric car</span></div>

@@ -19,9 +19,11 @@ import datetime as dt
 import json
 import os
 import re
+import shutil
 import sqlite3
 import sys
 import time
+import urllib.parse
 import webbrowser
 from pathlib import Path
 
@@ -54,6 +56,7 @@ TOOL_META = {
     "goose": ("Goose", "#fde68a"),
     "amp": ("Amp", "#f97316"),
     "copilot_cli": ("Copilot CLI", "#ec4899"),
+    "trae": ("Trae", "#32e07b"),
 }
 KNOWN_DIRS = set()  # project folders seen by any tool; Aider and Crush keep their logs inside them
 ACTION_LABELS = {
@@ -159,7 +162,14 @@ class Tool:
         self.cost = 0.0
         self.extra = collections.Counter()
         self.model_tokens = collections.Counter()  # model -> tokens; "" when the tool doesn't say which model
+        self.all_tokens = 0      # every token the logs record, from any date: the all-time total
+        self.all_model_tokens = collections.Counter()
         self.sessions_only = False  # True when a tool's logs expose sessions but not prompts
+
+    def lifetime(self, n, model=None):
+        """Count tokens toward the all-time total, whatever their date."""
+        self.all_tokens += n
+        self.all_model_tokens[model or ""] += n
 
     def session(self, sid, ts=None, project=None, title=None):
         s = self.sessions.get(sid)
@@ -242,7 +252,7 @@ def collect_claude(win):
     if not root.is_dir():
         return None
     t = Tool("claude")
-    seen, cost, lines, by_day = set(), {}, {}, {}
+    seen, cost, lines, by_day, all_days = set(), {}, {}, {}, {}
     wanted = tuple('{"type":"%s"' % w for w in ("user", "assistant", "cost-state", "ai-title"))
     for f in root.rglob("*.jsonl"):
         sub = "subagents" in f.parts
@@ -269,9 +279,13 @@ def collect_claude(win):
                         lines[sid] = max(lines.get(sid, 0), d.get("totalLinesAdded") or 0)
                     continue
                 ts = parse_iso(d.get("timestamp"))
-                if ts is None or ts not in win or typ not in ("user", "assistant"):
+                if ts is None or typ not in ("user", "assistant"):
                     continue
                 msg = d.get("message") or {}
+                if ts not in win:
+                    if typ == "assistant":
+                        claude_usage(t, msg, d, ts, seen, all_days)
+                    continue
                 if typ == "user":
                     if sub or d.get("isSidechain") or d.get("isMeta") or d.get("isCompactSummary"):
                         continue
@@ -293,24 +307,18 @@ def collect_claude(win):
                         cmd = first_command((c.get("input") or {}).get("command"))
                         if cmd:
                             t.commands[cmd] += 1
-                mid = msg.get("id") or d.get("requestId")
-                if mid and mid not in seen:
-                    seen.add(mid)
-                    u = msg.get("usage") or {}
-                    out = u.get("output_tokens") or 0
-                    fresh, cw, cr = (u.get(k) or 0 for k in ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens"))
-                    n = fresh + cw + cr + out
+                u = claude_usage(t, msg, d, ts, seen, all_days)
+                if u:
+                    fresh, out, cr, cw, n, model = u
                     t.tokens += n
                     t.output_tokens += out
                     t.input_tokens += fresh
                     t.cache_write += cw
                     t.cache_read += cr
-                    model = msg.get("model")
                     day = dt.datetime.fromtimestamp(ts).date().isoformat()
                     by_day.setdefault(day, collections.Counter())
-                    by_day[day].update({"input": fresh, "output": out, "cache_read": cr, "cache_write": cw,
-                                        "@" + (model if model and not model.startswith("<") else ""): n})
-                    if model and not model.startswith("<"):
+                    by_day[day].update({"input": fresh, "output": out, "cache_read": cr, "cache_write": cw, "@" + model: n})
+                    if model:
                         t.model_tokens[model] += n
                         if not sub:
                             t.reply_model(sid, model)
@@ -319,9 +327,94 @@ def collect_claude(win):
             t.sessions[sid]["title"] = title
     t.cost = sum(cost.values())
     t.lines = sum(lines.values())
+    claude_history(t, win)
     if t.sessions:
         use_claude_stats(t, win, by_day)
-    return t if t.sessions else None
+    claude_lifetime(t, all_days)
+    return t if t.sessions or t.all_tokens else None
+
+
+def claude_usage(t, msg, d, ts, seen, all_days):
+    """One reply's tokens, counted once (a reply is logged once per content block). Adds them to the
+    all-time total and returns (fresh, output, cache read, cache write, total, model), or None."""
+    mid = msg.get("id") or d.get("requestId")
+    if not mid or mid in seen:
+        return None
+    seen.add(mid)
+    u = msg.get("usage") or {}
+    out = u.get("output_tokens") or 0
+    fresh, cw, cr = (u.get(k) or 0 for k in ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens"))
+    n = fresh + cw + cr + out
+    model = msg.get("model") or ""
+    model = "" if model.startswith("<") else model
+    t.lifetime(n, model)
+    day = dt.datetime.fromtimestamp(ts).date().isoformat()
+    all_days.setdefault(day, collections.Counter())[model] += n
+    return fresh, out, cr, cw, n, model
+
+
+def claude_history(t, win):
+    """Prompts from ~/.claude/history.jsonl, Claude Code's prompt history (what ↑ recalls).
+
+    Claude Code deletes session logs after 30 days unless told otherwise, but keeps this file, so it
+    holds the prompts whose logs are gone. Where a session log still covers a moment, the log counts
+    and the history line is skipped. The rest are grouped into sessions by project, splitting at gaps
+    of over 2 hours (closest to Claude Code's own session count), and credited to the model that did the most work that day (stats-cache.json)."""
+    try:
+        fh = open(HOME / ".claude" / "history.jsonl", encoding="utf-8", errors="replace")
+    except OSError:
+        return
+    spans = collections.defaultdict(list)  # project -> the time spans session logs cover
+    for s in t.sessions.values():
+        if s["times"]:
+            spans[s["project"]].append((min(s["times"]) - 120, max(s["times"]) + 120))
+    try:
+        stats = json.loads((HOME / ".claude" / "stats-cache.json").read_text(encoding="utf-8"))
+        daily = {r["date"]: r["tokensByModel"] for r in stats.get("dailyModelTokens") or []}
+    except (OSError, ValueError, KeyError, TypeError):
+        daily = {}
+    entries = []
+    with fh:
+        for line in fh:
+            try:
+                d = json.loads(line)
+            except ValueError:
+                continue
+            if not isinstance(d, dict) or not isinstance(d.get("display"), str) or not d["display"].strip():
+                continue
+            ts = to_seconds(d.get("timestamp"))
+            if ts is None or ts not in win:
+                continue
+            project = project_name(d.get("project"))
+            if not any(a <= ts <= b for a, b in spans.get(project, ())):
+                entries.append((ts, project, d["display"].strip()))
+    last = {}
+    for ts, project, text in sorted(entries):
+        sid, prev = last.get(project, (None, None))
+        if prev is None or ts - prev > 7200:
+            sid = f"history:{project}:{int(ts)}"
+        last[project] = (sid, ts)
+        t.session(sid, ts, project)
+        by_model = daily.get(dt.datetime.fromtimestamp(ts).date().isoformat()) or {}
+        t.prompt(sid, ts, text, max(by_model, key=lambda m: by_model[m] or 0) if by_model else None)
+    if entries:
+        t.extra["history_prompts"] += len(entries)
+
+
+def claude_lifetime(t, all_days):
+    """All-time tokens: Claude Code's own running totals (stats-cache.json) plus the logs since its
+    last update. Without the cache, the logs alone (already counted)."""
+    try:
+        stats = json.loads((HOME / ".claude" / "stats-cache.json").read_text(encoding="utf-8"))
+        last, usage = stats["lastComputedDate"], stats.get("modelUsage") or {}
+    except (OSError, ValueError, KeyError, TypeError):
+        return
+    models = collections.Counter({m: sum(u.get(k) or 0 for _, k in CLAUDE_SPLIT) for m, u in usage.items()})
+    for day, by_model in all_days.items():
+        if day > last:
+            models.update(by_model)
+    if sum(models.values()) > t.all_tokens:
+        t.all_tokens, t.all_model_tokens = sum(models.values()), models
 
 
 CLAUDE_SPLIT = (("input", "inputTokens"), ("output", "outputTokens"),
@@ -415,6 +508,7 @@ def collect_codex(win):
     threads = {}
     for tid, created, source, cwd, title, model, tokens in con.execute(
             f"SELECT id, created_at, source, cwd, title, {model_col}, tokens_used FROM threads"):
+        t.lifetime(tokens or 0, model)
         if created not in win:
             continue
         # Every thread's tokens count, Codex's own reviewers included: they ran on your account too.
@@ -487,7 +581,7 @@ def collect_codex(win):
                     continue
                 if d.get("ts") in win:
                     t.prompt(d.get("session_id"), d["ts"], d.get("text"))
-    return t if t.sessions else None
+    return t if t.sessions or t.all_tokens else None
 
 
 def cursor_category(name):
@@ -622,7 +716,15 @@ def collect_gemini(win, key="gemini", root=HOME / ".gemini" / "tmp"):
             if not isinstance(m, dict) or m.get("type") not in ("user", "gemini"):
                 continue
             ts = parse_iso(m.get("timestamp"))
-            if ts is None or ts not in win:
+            if ts is None:
+                continue
+            tk = m.get("tokens") if m["type"] == "gemini" else None
+            if isinstance(tk, dict):
+                num = lambda k: tk.get(k) if isinstance(tk.get(k), (int, float)) else 0
+                out, cached = num("output") + num("thoughts"), num("cached")
+                n = num("total") or num("input") + num("tool") + out
+                t.lifetime(n, m.get("model"))
+            if ts not in win:
                 continue
             sid = m.get("sessionId") or (data.get("sessionId") if isinstance(data, dict) else None) or f.stem
             if m["type"] == "user":
@@ -632,11 +734,7 @@ def collect_gemini(win, key="gemini", root=HOME / ".gemini" / "tmp"):
                 t.session(sid, ts)
                 if m.get("model"):
                     t.reply_model(sid, m["model"])
-                tk = m.get("tokens")
                 if isinstance(tk, dict):
-                    num = lambda k: tk.get(k) if isinstance(tk.get(k), (int, float)) else 0
-                    out, cached = num("output") + num("thoughts"), num("cached")
-                    n = num("total") or num("input") + num("tool") + out
                     t.tokens += n
                     t.output_tokens += out
                     t.cache_read += min(cached, max(0, n - out))
@@ -646,7 +744,7 @@ def collect_gemini(win, key="gemini", root=HOME / ".gemini" / "tmp"):
                     cat = cursor_category(tc.get("name") or "")
                     if cat:
                         t.actions[cat] += 1
-    return t if t.sessions else None
+    return t if t.sessions or t.all_tokens else None
 
 
 def collect_antigravity(win):
@@ -827,6 +925,13 @@ def collect_opencode(win):
             parts.append((d.get("sessionID"), d.get("messageID"), json.dumps(d)))
     keep = {}
     for sid, parent, directory, title, created, cost, fresh, out, reasoning, cr, cw, model in sessions:
+        fresh, out, cr, cw = fresh or 0, (out or 0) + (reasoning or 0), cr or 0, cw or 0
+        total = fresh + out + cr + cw
+        try:
+            model = json.loads(model).get("id") if model else None
+        except (ValueError, AttributeError):
+            model = None
+        t.lifetime(total, model_basename(model))
         ts = to_seconds(created)
         if ts is None or ts not in win:
             continue
@@ -835,18 +940,12 @@ def collect_opencode(win):
             t.actions["agents"] += 1
         else:
             t.session(sid, ts, project_name(directory), title)
-        fresh, out, cr, cw = fresh or 0, (out or 0) + (reasoning or 0), cr or 0, cw or 0
-        total = fresh + out + cr + cw
         t.tokens += total
         t.output_tokens += out
         t.input_tokens += fresh
         t.cache_read += cr
         t.cache_write += cw
         t.cost += cost or 0
-        try:
-            model = json.loads(model).get("id") if model else None
-        except (ValueError, AttributeError):
-            model = None
         t.model_tokens[model_basename(model) or ""] += total
     texts = collections.defaultdict(list)
     for sid, mid, raw in parts:
@@ -882,7 +981,7 @@ def collect_opencode(win):
                 t.prompt(sid, ts, text, model_basename((d.get("model") or {}).get("modelID")))
         else:
             t.session(sid, ts)
-    return t if t.sessions else None
+    return t if t.sessions or t.all_tokens else None
 
 
 def continue_style(t, index_files, win):
@@ -958,9 +1057,18 @@ def cline_tasks(key, ext_id, win):
             sid = f"{editor}:{f.parent.name}"
             for m in msgs if isinstance(msgs, list) else []:
                 ts = to_seconds(m.get("ts"))
-                if ts is None or ts not in win:
+                if ts is None:
                     continue
                 say, ask, text = m.get("say"), m.get("ask"), m.get("text") or ""
+                if say == "api_req_started":
+                    try:
+                        u = json.loads(text)
+                    except ValueError:
+                        u = None
+                    if isinstance(u, dict):
+                        t.lifetime(sum(u.get(k) or 0 for k in ("tokensIn", "tokensOut", "cacheWrites", "cacheReads")))
+                if ts not in win:
+                    continue
                 if say in ("task", "user_feedback"):
                     t.prompt(sid, ts, text)
                     if say == "task":
@@ -992,7 +1100,7 @@ def cline_tasks(key, ext_id, win):
                     cmd = first_command(text)
                     if cmd:
                         t.commands[cmd] += 1
-    return t if t.sessions else None
+    return t if t.sessions or t.all_tokens else None
 
 
 def collect_cline(win):
@@ -1139,6 +1247,7 @@ def collect_crush(win):
             for sid, title, created, pt, ct, cost in con.execute(
                     "SELECT id, title, created_at, prompt_tokens, completion_tokens, cost FROM sessions"):
                 ts = to_seconds(created)
+                t.lifetime((pt or 0) + (ct or 0))
                 if ts in win:
                     t.session(f"{d}:{sid}", ts, project_name(str(d)), title)
                     t.tokens += (pt or 0) + (ct or 0)
@@ -1165,13 +1274,51 @@ def collect_crush(win):
         con.close()
     for key, n in session_tokens.items():
         t.model_tokens[session_model.get(key, "")] += n
+    return t if t.sessions or t.all_tokens else None
+
+
+def collect_trae(win):
+    """Trae, a VS Code fork, keeps each workspace's agent chats in its state.vscdb, under
+    memento/icube-ai-agent-storage: sessions with their messages. It doesn't log tokens."""
+    t = Tool("trae")
+    for name in ("Trae", "Trae CN"):
+        for db in (app_support() / name / "User" / "workspaceStorage").glob("*/state.vscdb"):
+            project = None
+            try:
+                folder = json.loads((db.parent / "workspace.json").read_text(encoding="utf-8")).get("folder") or ""
+                project = project_name(urllib.parse.unquote(urllib.parse.urlparse(folder).path).lstrip("/") or None)
+            except (OSError, ValueError, AttributeError):
+                pass
+            try:
+                con = ro_connect(db)
+                row = con.execute("SELECT value FROM ItemTable WHERE key = 'memento/icube-ai-agent-storage'").fetchone()
+                con.close()
+                data = json.loads(row[0]) if row and row[0] else {}
+            except (sqlite3.Error, ValueError, TypeError):
+                continue
+            for s in data.get("list") or [] if isinstance(data, dict) else []:
+                sid = f"{db.parent.name}:{s.get('sessionId')}"
+                for m in s.get("messages") or []:
+                    ts = to_seconds(m.get("timestamp"))
+                    if ts is None or ts not in win:
+                        continue
+                    if m.get("role") == "user":
+                        t.session(sid, ts, project, s.get("title") or s.get("name"))
+                        content = m.get("content")
+                        t.prompt(sid, ts, content if isinstance(content, str) else text_of(content))
+                    elif m.get("role") == "assistant":
+                        t.session(sid, ts, project)
+                        info = m.get("modelInfo") if isinstance(m.get("modelInfo"), dict) else {}
+                        model = info.get("config_name") or info.get("display_model_name")
+                        if model:
+                            t.reply_model(sid, model)
     return t if t.sessions else None
 
 
 # Aider and Crush go last: they search folders that the other tools reported.
 COLLECTORS = [collect_claude, collect_codex, collect_cursor, collect_copilot, collect_opencode, collect_kiro,
               collect_continue, collect_cline, collect_roo, collect_kilo, collect_gemini, collect_qwen,
-              collect_antigravity, collect_windsurf, collect_grok, collect_goose, collect_amp,
+              collect_antigravity, collect_windsurf, collect_trae, collect_grok, collect_goose, collect_amp,
               collect_copilot_cli, collect_aider, collect_crush]
 
 
@@ -1200,7 +1347,8 @@ def energy_wh(mix):
     return sum(n * WH_PER_MTOK[k] for k, n in mix.items()) / 1e6
 
 
-SUMMED = ("tokens", "output_tokens", "input_tokens", "cache_read", "cache_write", "lines", "cost")
+SUMMED = ("tokens", "output_tokens", "input_tokens", "cache_read", "cache_write", "lines", "cost", "all_tokens")
+COUNTED = ("models", "actions", "commands", "extra", "model_tokens", "all_model_tokens")
 
 
 def tool_to_dict(t):
@@ -1208,7 +1356,7 @@ def tool_to_dict(t):
         "key": t.key, "sessions_only": t.sessions_only,
         "prompts": [[ts, (text or "")[:4000]] for ts, text in t.prompts],
         "sessions": t.sessions, "models": t.models, "actions": t.actions, "commands": t.commands,
-        "model_tokens": t.model_tokens,
+        "model_tokens": t.model_tokens, "all_model_tokens": t.all_model_tokens, "all_tokens": t.all_tokens,
         "tokens": t.tokens, "output_tokens": t.output_tokens, "input_tokens": t.input_tokens,
         "cache_read": t.cache_read, "cache_write": t.cache_write, "lines": t.lines, "cost": t.cost,
         "extra": {k: v for k, v in t.extra.items() if isinstance(v, int)},
@@ -1220,7 +1368,7 @@ def tool_from_dict(d):
     t.sessions_only = d.get("sessions_only", False)
     t.prompts = [tuple(p) for p in d.get("prompts", [])]
     t.sessions = d.get("sessions", {})
-    for attr in ("models", "actions", "commands", "extra", "model_tokens"):
+    for attr in COUNTED:
         setattr(t, attr, collections.Counter(d.get(attr, {})))
     for attr in SUMMED:
         setattr(t, attr, d.get(attr, 0))
@@ -1237,7 +1385,7 @@ def load_snapshot(path, win):
         for s in t.sessions.values():
             s["times"] = [x for x in s["times"] if x in win]
         t.sessions = {k: s for k, s in t.sessions.items() if s["times"]}
-    return snap.get("device") or Path(path).stem, snap.get("label"), [t for t in tools if t.sessions]
+    return snap.get("device") or Path(path).stem, snap.get("label"), tools  # tools with no sessions left still have all-time tokens
 
 
 def merge_devices(groups):
@@ -1255,7 +1403,7 @@ def merge_devices(groups):
                 m.sessions_only = t.sessions_only
             m.prompts += t.prompts
             m.sessions.update({f"{device}:{sid}": s for sid, s in t.sessions.items()})
-            for attr in ("models", "actions", "commands", "extra", "model_tokens"):
+            for attr in COUNTED:
                 getattr(m, attr).update(getattr(t, attr))
             for attr in SUMMED:
                 setattr(m, attr, getattr(m, attr) + getattr(t, attr))
@@ -1327,6 +1475,8 @@ def demo_devices(win, seed=7):
                 day += 86400
             if key == "claude":
                 t.cost = t.tokens / 1e6 * .9
+            t.all_tokens = round(t.tokens * 1.35)  # the sample's older history
+            t.all_model_tokens = collections.Counter({m: round(n * 1.35) for m, n in t.model_tokens.items()})
             if t.sessions:
                 tools.append(t)
         groups.append((device, tools))
@@ -1382,7 +1532,15 @@ def archetype(hours, weekdays, actions, prompts, tool_prompts, avg_len):
     return {"title": traits[0][0], "blurb": traits[0][1], "traits": [x[0] for x in traits[1:4]]}
 
 
-def build_stats(tools, win, label, devices=()):
+def lifetime_of(t):
+    """A tool's all-time tokens and tokens by model: never less than this period's."""
+    if t.all_tokens >= t.tokens:
+        return t.all_tokens, t.all_model_tokens
+    return t.tokens, t.model_tokens
+
+
+def build_stats(tools, win, label, devices=(), past=()):
+    """`past`: tools with nothing in this period, whose older tokens still count toward all time."""
     keys = [t.key for t in tools]
     daily = collections.defaultdict(lambda: collections.Counter())
     hours = {k: [0] * 24 for k in keys}
@@ -1441,7 +1599,7 @@ def build_stats(tools, win, label, devices=()):
         tool_rows.append({
             "key": t.key, "name": t.name, "color": t.color,
             "sessions": len(t.sessions), "prompts": len(t.prompts), "sessions_only": t.sessions_only,
-            "hours": round(hrs, 1), "tokens": t.tokens, "output_tokens": t.output_tokens,
+            "hours": round(hrs, 1), "tokens": t.tokens, "lifetime_tokens": lifetime_of(t)[0], "output_tokens": t.output_tokens,
             "wh": round(energy_wh(token_mix(t)), 1), "unsplit_tokens": token_mix(t)["unsplit"],
             "lines": t.lines, "cost": round(t.cost, 2),
             "top_model": top_model[0][0] if top_model else None,
@@ -1474,6 +1632,10 @@ def build_stats(tools, win, label, devices=()):
     busiest = max(daily.items(), key=lambda kv: sum(kv[1].values()), default=(None, {}))
     longest_session = max(sessions_out, key=lambda s: s["hours"], default=None)
     top_projects = sorted(projects.items(), key=lambda kv: -sum(kv[1]["by_tool"].values()))[:6]
+    by_model = collections.Counter()
+    for t in list(tools) + list(past):
+        by_model.update({(m, t.key): n for m, n in lifetime_of(t)[1].items() if m and n})
+    lifetime_models = [{"name": m, "tool": k, "tokens": n} for (m, k), n in by_model.most_common()]
     model_tokens = sorted(({"name": m, "tool": t.key, "tokens": n} for t in tools for m, n in t.model_tokens.items() if m and n),
                           key=lambda m: -m["tokens"])
     unattributed = sum(t.tokens for t in tools) - sum(m["tokens"] for m in model_tokens)
@@ -1497,6 +1659,7 @@ def build_stats(tools, win, label, devices=()):
             "prompts": all_prompts,
             "hours": round(sum(r["hours"] for r in tool_rows), 1),
             "tokens": sum(r["tokens"] for r in tool_rows),
+            "lifetime_tokens": sum(lifetime_of(t)[0] for t in list(tools) + list(past)),
             "output_tokens": sum(r["output_tokens"] for r in tool_rows),
             "lines": sum(r["lines"] for r in tool_rows),
             "cost": round(sum(r["cost"] for r in tool_rows), 2),
@@ -1512,6 +1675,8 @@ def build_stats(tools, win, label, devices=()):
                       "by_tool": dict(p["by_tool"])} for n, p in top_projects],
         "models": models,
         "model_tokens": model_tokens[:12],
+        "lifetime_model_tokens": lifetime_models[:12],
+        "lifetime_unattributed_tokens": max(0, sum(lifetime_of(t)[0] for t in list(tools) + list(past)) - sum(by_model.values())),
         "unattributed_tokens": max(0, unattributed),
         "energy": {"wh": round(energy_wh(mix), 1), "mix": {k: mix[k] for k in WH_PER_MTOK}, "rates": WH_PER_MTOK},
         "commands": commands.most_common(8),
@@ -1536,6 +1701,7 @@ def main():
     ap.add_argument("--out", metavar="FILE", default=str(OUT_DIR / "recap.html"), help="where to save the page (default: %(default)s)")
     ap.add_argument("--json", help="also write the raw stats here")
     ap.add_argument("--no-open", action="store_true", help="don't open the page when done")
+    ap.add_argument("--terminal", action="store_true", help="show the recap here in the terminal (the web page is still saved)")
     ap.add_argument("--export", metavar="FILE", help="save this computer's data as a snapshot to merge elsewhere, then exit")
     ap.add_argument("--merge", metavar="FILE", nargs="+", default=[], help="snapshots from other computers to include")
     ap.add_argument("--device", default=default_device_name(), help="name for this computer (default: its hostname)")
@@ -1555,29 +1721,40 @@ def main():
         win = Window(dt.datetime(y, 1, 1).timestamp(), dt.datetime(y + 1, 1, 1).timestamp())
         label = str(y)
 
+    # the terminal recap shows one line that updates as it goes, instead of the list of tools
+    quiet = args.terminal and not args.export and sys.stdin.isatty() and sys.stdout.isatty()
+    say = (lambda *a, **k: None) if quiet else print
+    past = []  # tools with nothing in this period, kept for their all-time tokens
     if args.demo:
         groups = demo_devices(win)
     else:
-        print(f"{args.device}:")
+        say(f"{args.device}:")
         tools = []
         for collect in COLLECTORS:
             name = collect.__name__.replace("collect_", "")
+            if quiet:
+                status(f"Reading your AI tools… {TOOL_META.get(name, (name,))[0]}")
             t0 = time.time()
             try:
                 t = collect(win)
             except Exception as e:  # one broken log format shouldn't sink the whole recap
+                if quiet:
+                    status()
                 print(f"  {name:<15} skipped ({type(e).__name__}: {e})", file=sys.stderr)
                 continue
-            if t:
+            if t and t.sessions:
                 tools.append(t)
-                print(f"  {t.name:<15} {len(t.sessions):>5} sessions  {len(t.prompts):>6} prompts  ({time.time() - t0:.1f}s)")
+                say(f"  {t.name:<15} {len(t.sessions):>5} sessions  {len(t.prompts):>6} prompts  ({time.time() - t0:.1f}s)")
+            elif t:  # only older history: its tokens still count toward the all-time total
+                past.append(t)
+                say(f"  {t.name:<15} none this period, {t.all_tokens:,} tokens before it")
             else:
-                print(f"  {TOOL_META.get(name, (name,))[0]:<15} not found")
+                say(f"  {TOOL_META.get(name, (name,))[0]:<15} none found")
 
         if args.export:
             snap = {"format": SNAPSHOT_FORMAT, "device": args.device, "label": label,
                     "generated": dt.datetime.now().isoformat(timespec="minutes"),
-                    "tools": [tool_to_dict(t) for t in tools]}
+                    "tools": [tool_to_dict(t) for t in tools + past]}
             Path(args.export).write_text(json.dumps(snap, ensure_ascii=False), encoding="utf-8")
             print(f"\nSaved snapshot to {Path(args.export).resolve()}\n"
                   f"Copy it to your main computer and run:  {command} --merge {Path(args.export).name}")
@@ -1589,15 +1766,19 @@ def main():
             if snap_label != label:
                 print(f"  note: {path} was exported for '{snap_label}', this recap is '{label}'. "
                       f"Token and line totals from it cover '{snap_label}'.", file=sys.stderr)
-            print(f"{device} (from {Path(path).name}): " + ", ".join(
+            past += [t for t in snap_tools if not t.sessions]
+            snap_tools = [t for t in snap_tools if t.sessions]
+            say(f"{device} (from {Path(path).name}): " + ", ".join(
                 f"{t.name} {len(t.prompts) or len(t.sessions)}" for t in snap_tools))
             groups.append((device, snap_tools))
 
+    if quiet:
+        status()
     tools, devices = merge_devices(groups)
     if not tools:
         sys.exit("No AI tool logs found for this period. Try --all, or --demo to see a sample.")
 
-    stats = build_stats(tools, win, label, devices if len(devices) > 1 else ())
+    stats = build_stats(tools, win, label, devices if len(devices) > 1 else (), past)
     data = json.dumps(stats, ensure_ascii=False).replace("</", "<\\/")
     html = (HERE / "template.html").read_text(encoding="utf-8")
     html = re.sub(r"/\*@include ([\w.-]+)\*/", lambda m: (HERE / m.group(1)).read_text(encoding="utf-8"), html)
@@ -1607,9 +1788,29 @@ def main():
     out.write_text(html, encoding="utf-8")
     if args.json:
         Path(args.json).write_text(json.dumps(stats, indent=2, ensure_ascii=False), encoding="utf-8")
-    print(f"\nWrote {out.resolve()}")
+    say(f"\nWrote {out.resolve()}")
+    if args.terminal:
+        if load_terminal().run(stats, out.resolve()):
+            print("The same recap as a web page:", out.resolve().as_uri())
+            return
+        print("The terminal recap needs an interactive terminal, so here's the web page instead.")
     if not args.no_open:
         webbrowser.open(out.resolve().as_uri())
+
+
+def status(text=""):
+    """One line that rewrites itself in place; with no text it clears itself."""
+    width = max(10, shutil.get_terminal_size((80, 24)).columns - 1)
+    sys.stdout.write("\r" + text[:width].ljust(width) + "\r")
+    sys.stdout.flush()
+
+
+def load_terminal():
+    try:
+        from . import terminal  # installed: ai_recap.terminal
+    except ImportError:
+        import terminal  # run from a checkout: python ai_recap.py
+    return terminal
 
 
 if __name__ == "__main__":

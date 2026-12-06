@@ -33,11 +33,19 @@ To see what it looks like before running it on your own data:
 python ai_recap.py --demo
 ```
 
+### In the terminal
+
+```bash
+ai-recap --terminal           # or: python ai_recap.py --terminal
+```
+
+The same recap, drawn in your terminal with colored block pixels: every card, the tool, time and energy details, the gradients, the stars and the pixel art. The backgrounds keep moving, like the page's. It still saves the web page, and `w` opens it. Press `s` on the pixel-art card, or pick **Save poster** on the last card, to save the poster as a PNG in your Downloads folder. Move with ↑ ↓, Space, Page Up/Down or the mouse wheel; ← → picks a tool or an hour, Enter opens its details, Esc closes them, and `q` quits. The window needs to be at least 50 columns by 16 rows, and bigger windows get bigger type and art. Use a terminal with 24-bit color, such as Windows Terminal, iTerm2 or most Linux terminals; set `AI_RECAP_COLORS=256` for one without.
+
 ## What's inside
 
 The recap is a page of full-screen cards you scroll through. Each scroll, ↑ ↓ press, trackpad flick or swipe glides smoothly to the next card, and quick presses chain together. You can also jump from the progress bar at the top. As you scroll, the leaving card shrinks and fades while the next one's headline wipes up and its charts grow in, and on wide screens the flat pastel cards get giant outlined words drifting past in the margins. The gradient cards are left clean. Each card has its own animated background:
 
-- **liquid gradients:** they move faster and wilder the more you used AI (Base, Push or All-Out)
+- **liquid gradients:** they move faster and wilder the more you used AI
 - **a thermal heat map** for your hours
 - **a pixel-staircase frame** in your top tool's colors
 - **a night sky** with twinkling sparkles for your streak and personality
@@ -49,7 +57,7 @@ The recap is a page of full-screen cards you scroll through. Each scroll, ↑ �
 
 It works the same on a phone.
 
-**It opens on your tools:** an arc of app-icon tiles with each tool's real logo, your most-used tool at the top. Tap a logo (or any tool in the lineup) to open its details: prompts, sessions, hours, tokens, go-to model, top project, peak hour, busiest day, and tokens by model.
+**It opens on your title:** AI Recap and the year, with how many tools, prompts and active days it covers. Tap any tool in the lineup to open its details: prompts, sessions, hours, tokens, go-to model, top project, peak hour, busiest day, and tokens by model.
 
 **Tap your time for the detail:** the hours number opens a breakdown of your usage time, with hours by tool, a 24-hour chart split by tool, the week, and your longest session. On the peak-hour card, tap any hour to see which tools you used then.
 
@@ -65,18 +73,17 @@ It works the same on a phone.
 **The cards cover:**
 
 - prompts, sessions and active hours
-- your intensity tier
 - your lineup of tools and devices
 - a calendar colored by each day's top tool
 - your peak hour, busiest weekday and longest streak
-- tokens processed and which models consumed them
+- tokens processed, all time, and which models consumed them, with how many of them were from this period
 - the energy behind them: an estimate of the electricity and GPU-hours your tokens took, in phone charges, km in an electric car and kettles boiled. Tap it for the breakdown by kind of token and by tool, plus CO₂, cooling water and how it's worked out
 - what your agents did: lines written, edits, file reads, shell commands and your go-to command
 - the words you use most
 - a coding personality
 - "Your year in pixels", dithered art drawn from your usage. Each tool is a stroke: thicker for more use, longer the longer it stayed in your rotation, placed left to right by when you used it and top to bottom by time of day, tilted up if your use grew and curlier if you used it at all hours. Heavier years glitter more.
 
-**Save art / Save poster** draws a 1080×1920 image you can post. It has your pixel art, your prompts, active hours, tokens and energy, and the model that used the most tokens. It's drawn on a canvas in your browser, with no upload and no third-party script.
+**Save art / Save poster** draws a 1080×1920 image you can post. It has your pixel art, your prompts, active hours, all-time tokens and energy, and the model that used the most tokens. It's drawn on a canvas in your browser, with no upload and no third-party script.
 
 <img src="docs/poster.png" width="360" alt="The shareable poster">
 
@@ -84,7 +91,7 @@ It works the same on a phone.
 
 | Tool | Where it reads from | Status |
 |---|---|---|
-| Claude Code | `~/.claude/projects/**/*.jsonl` | ✅ tested |
+| Claude Code | `~/.claude/projects/**/*.jsonl`, plus `~/.claude/history.jsonl` and `stats-cache.json` for older use | ✅ tested |
 | Codex (CLI, IDE, app) | `~/.codex/state_*.sqlite`, `thread_history_*.sqlite` | ✅ tested |
 | Cursor | `Cursor/User/globalStorage/state.vscdb` | ✅ tested |
 | GitHub Copilot Chat (VS Code) | `Code/User/workspaceStorage/*/chatSessions` | ✅ tested |
@@ -98,6 +105,7 @@ It works the same on a phone.
 | Aider | `.aider.input.history` in your project folders | 🧪 untested |
 | Crush | `.crush/crush.db` in your project folders | 🧪 untested |
 | Windsurf | `~/.codeium/windsurf/cascade` | 🧪 untested (sessions only) |
+| Trae | `Trae/User/workspaceStorage/*/state.vscdb` | ✅ tested (no tokens) |
 | Grok CLI, Goose, Amp, Copilot CLI | their session folders, read with a generic chat-log parser | 🧪 untested |
 
 **Tested** means the parser was checked against real logs. **Untested** parsers follow each tool's known storage format but haven't been run on real data yet. If one misses your data, please open an issue with the folder layout (not the contents).
@@ -143,7 +151,9 @@ The default period is the current calendar year.
 - **Prompts** are messages you typed. Tool results, background notifications, automation heartbeats and auto-review threads are excluded.
 - **Active hours** add up the time between events in a session, but count at most 10 minutes for any single gap, so a session left open overnight doesn't count as hours of work.
 - **Models** are ranked by how many of your prompts each one answered.
-- **Tokens** include cache reads, so they are large. That's how much context your agents actually processed. Each tool's tokens are credited to the model that used them. Claude Code and Gemini CLI log this per reply, while Codex, OpenCode and Crush log it per session. Cline-style extensions don't record the model, so their tokens show as "Model not recorded". Cursor, Copilot and Kiro don't log tokens at all.
+- **Tokens** include cache reads, so they are large. That's how much context your agents actually processed. Each tool's tokens are credited to the model that used them. Claude Code and Gemini CLI log this per reply, while Codex, OpenCode and Crush log it per session. Cline-style extensions don't record the model, so their tokens show as "Model not recorded". Cursor, Copilot, Kiro and Trae don't log tokens at all.
+- **All-time tokens** count every token your tools have logged, from any date, so the tokens card, the summary and the poster show your lifetime total. The tokens card also says how many were from this period. The energy card and each tool's details use this period's tokens.
+- **Older Claude Code use:** Claude Code deletes its transcripts after 30 days, but keeps every prompt in `~/.claude/history.jsonl` and its all-time token totals per model in `~/.claude/stats-cache.json`. AI Recap reads both, so prompts from before the last 30 days still count. Those prompts are grouped into sessions by project, with a new session after a 2-hour break.
 
 ### Energy
 
@@ -180,7 +190,7 @@ Each tool is one `collect_<name>(win)` function in `ai_recap.py` that returns a 
 
 ## Credits
 
-Tool logos come from [LobeHub Icons](https://github.com/lobehub/lobe-icons) (MIT). Continue, Aider and Crush aren't in that set, so they get letter tiles. All product names and logos are trademarks of their respective owners. They're used here only to label your own usage of each tool. AI Recap isn't affiliated with any of them.
+Tool logos come from [LobeHub Icons](https://github.com/lobehub/lobe-icons) (MIT). Continue, Aider and Crush aren't in that set, and Trae hasn't been added yet, so they get letter tiles. All product names and logos are trademarks of their respective owners. They're used here only to label your own usage of each tool. AI Recap isn't affiliated with any of them.
 
 ## License
 
