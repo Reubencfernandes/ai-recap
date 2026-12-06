@@ -36,7 +36,7 @@ Either way, the web page is also saved to `.ai-recap/recap.html` in your home fo
 
 ### On a Mac
 
-Macs block `pip install` into the system's Python, so use **pipx**, which gives `ai-recap` its own space. In Terminal:
+Macs block `pip install` into the system's Python, so use **pipx**, which gives `ai-recap` its own space. Open the Terminal app (or iTerm2) and run:
 
 ```bash
 brew install pipx        # needs Homebrew: https://brew.sh
@@ -45,7 +45,7 @@ pipx install ai-recap
 ai-recap
 ```
 
-To update later: `pipx upgrade ai-recap`.
+Just like on Windows and Linux, `ai-recap` plays the recap right there in the terminal, and `ai-recap --web` opens the web page instead. To update later: `pipx upgrade ai-recap`.
 
 No Homebrew? Use Apple's Python instead: `python3 -m pip install --user -U ai-recap`. If `ai-recap` then says "command not found", run it as `~/Library/Python/3.*/bin/ai-recap`, or add that folder to your PATH.
 
