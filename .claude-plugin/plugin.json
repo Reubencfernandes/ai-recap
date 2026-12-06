@@ -1,5 +1,6 @@
 {
   "name": "ai-recap",
+  "displayName": "AI Recap",
   "version": "0.2.1",
   "description": "Your year of AI coding, wrapped. /ai-recap:recap opens your recap as a web page.",
   "author": {
@@ -9,5 +10,13 @@
   "homepage": "https://github.com/Reubencfernandes/ai-recap",
   "repository": "https://github.com/Reubencfernandes/ai-recap",
   "license": "MIT",
-  "keywords": ["wrapped", "year-in-review", "claude-code", "codex", "cursor", "copilot"]
+  "keywords": [
+    "wrapped",
+    "year-in-review",
+    "claude-code",
+    "codex",
+    "cursor",
+    "copilot"
+  ],
+  "icon": "./.claude-plugin/icon.png"
 }

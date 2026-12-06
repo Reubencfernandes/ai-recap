@@ -227,7 +227,7 @@ The rates are in `WH_PER_MTOK` in `ai_recap.py` if you want to plug in your own.
 | `story.js`, `story.css` | The recap itself: the cards and player, the WebGL gradient, the pixel-art generator and the poster |
 | `logos.svg` | The tool logos as one SVG sprite |
 | `scripts/build_logos.py` | Rebuilds `logos.svg` from a pinned release of the logo set, keeping only safe drawing elements |
-| `.claude-plugin/`, `skills/recap/` | The Claude Code plugin marketplace and the `/ai-recap:recap` skill. Bump `version` in `plugin.json` with each release so installed plugins update |
+| `.claude-plugin/`, `skills/recap/` | The Claude Code plugin marketplace, its icon (drawn by `scripts/make_icon.py`) and the `/ai-recap:recap` skill. Bump `version` in `plugin.json` with each release so installed plugins update |
 
 `ai_recap.py` inlines `logos.svg`, `story.css`, `story.js` and your stats into `template.html`, so the result is a single file you can open or share, even offline.
 
