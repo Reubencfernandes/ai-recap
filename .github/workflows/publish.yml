@@ -10,6 +10,7 @@ jobs:
   publish:
     runs-on: ubuntu-latest
     permissions:
+      contents: read  # the repo is private: let the job read it
       id-token: write  # lets PyPI confirm the upload comes from this repo
     steps:
       - uses: actions/checkout@v4
