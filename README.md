@@ -191,6 +191,7 @@ ai-recap [--web] [--year 2025 | --days 90 | --all]
 - The generated page contains project names, your longest session's title, the words you use most and usage stats. It does **not** contain your prompts. Snapshots *do* include prompt text, so the words can be recounted when merging. Treat snapshots like private files.
 - `recap.html`, snapshots and stats files are in `.gitignore`.
 - The page loads fonts from Google Fonts. Everything else, including tool logos and the poster renderer, is inside the file.
+- The full policy, including what the Claude plugin shares with Claude, is in [PRIVACY.md](PRIVACY.md).
 
 ## How numbers are counted
 

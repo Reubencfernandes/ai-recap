@@ -18,5 +18,8 @@
     "cursor",
     "copilot"
   ],
+  "documentationUrl": "https://github.com/Reubencfernandes/ai-recap#readme",
+  "supportUrl": "https://github.com/Reubencfernandes/ai-recap/issues",
+  "privacyPolicyUrl": "https://github.com/Reubencfernandes/ai-recap/blob/main/PRIVACY.md",
   "icon": "./.claude-plugin/icon.png"
 }
