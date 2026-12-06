@@ -34,6 +34,20 @@ This opens the same recap in your browser, where you can also save the poster.
 
 Either way, the web page is also saved to `.ai-recap/recap.html` in your home folder.
 
+### In Claude Code
+
+AI Recap is also a Claude Code plugin. Inside Claude Code, run:
+
+```
+/plugin install ai-recap --marketplace Reubencfernandes/ai-recap
+```
+
+On Claude Code older than 2.1.275, add the marketplace first: `/plugin marketplace add Reubencfernandes/ai-recap`, then `/plugin install ai-recap@ai-recap`.
+
+Then type `/ai-recap:recap`, or just ask Claude for your AI recap. The plugin brings its own copy of AI Recap, so it only needs Python 3.8 or newer. It takes the same options, such as `/ai-recap:recap --all` or `/ai-recap:recap --demo`.
+
+Claude Code's shell isn't an interactive terminal, so the plugin opens the web page. Claude sees only the line per tool with session and prompt counts. It doesn't read the page or your prompts. For the tap-through version in your terminal, run `ai-recap` there.
+
 ### On a Mac
 
 Macs block `pip install` into the system's Python, so use **pipx**, which gives `ai-recap` its own space. Open the Terminal app (or iTerm2) and run:
@@ -213,6 +227,7 @@ The rates are in `WH_PER_MTOK` in `ai_recap.py` if you want to plug in your own.
 | `story.js`, `story.css` | The recap itself: the cards and player, the WebGL gradient, the pixel-art generator and the poster |
 | `logos.svg` | The tool logos as one SVG sprite |
 | `scripts/build_logos.py` | Rebuilds `logos.svg` from a pinned release of the logo set, keeping only safe drawing elements |
+| `.claude-plugin/`, `skills/recap/` | The Claude Code plugin marketplace and the `/ai-recap:recap` skill. Bump `version` in `plugin.json` with each release so installed plugins update |
 
 `ai_recap.py` inlines `logos.svg`, `story.css`, `story.js` and your stats into `template.html`, so the result is a single file you can open or share, even offline.
 

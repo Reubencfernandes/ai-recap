@@ -1,0 +1,17 @@
+{
+  "name": "ai-recap",
+  "description": "AI Recap: your year of AI coding, wrapped.",
+  "owner": {
+    "name": "Reubencfernandes",
+    "url": "https://github.com/Reubencfernandes"
+  },
+  "plugins": [
+    {
+      "name": "ai-recap",
+      "source": "./",
+      "description": "Turn the logs your coding agents keep into a year-in-review story and a poster you can share. Runs locally and uploads nothing.",
+      "category": "productivity",
+      "tags": ["wrapped", "year-in-review", "stats"]
+    }
+  ]
+}
