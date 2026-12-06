@@ -4,11 +4,37 @@
 
 ![The opening card](docs/intro.png)
 
-- **Runs locally.** It opens your tools' logs read-only, writes one HTML file, and uploads nothing.
-- **Zero dependencies.** One Python file, standard library only. Python 3.8+ on Windows, macOS or Linux.
+- **Runs in your terminal**, or as a web page if you prefer.
+- **Runs locally.** It opens your tools' logs read-only and uploads nothing.
+- **Zero dependencies.** Standard library only. Python 3.8+ on Windows, macOS or Linux.
 - **Works across devices.** Export a snapshot on your laptop and merge it on your desktop.
 
 ## Quick start
+
+```bash
+pip install -U ai-recap
+ai-recap
+```
+
+That's it: your recap plays right there in the terminal. `-U` makes sure you get the newest version, not an old one you installed before.
+
+**Prefer the web page?**
+
+```bash
+ai-recap --web
+```
+
+This opens the same recap in your browser, where you can also save the poster.
+
+| Command | What you get |
+|---|---|
+| `ai-recap` | The recap in your terminal (the default) |
+| `ai-recap --web` | The recap as a web page in your browser |
+| `ai-recap --demo` | Either one with made-up sample data, to see it before using your own (`ai-recap --demo --web` for the page) |
+
+Either way, the web page is also saved to `.ai-recap/recap.html` in your home folder.
+
+**Without installing:** clone the repo and run the file directly. It takes the same options.
 
 ```bash
 git clone https://github.com/Reubencfernandes/ai-recap.git
@@ -16,30 +42,17 @@ cd ai-recap
 python ai_recap.py            # macOS/Linux: python3 ai_recap.py
 ```
 
-Your recap opens in the browser.
+### Using the terminal recap
 
-To get an `ai-recap` command you can run from any folder, install it:
+The same recap as the web page, drawn with colored block pixels: every card, the tool, time and energy details, the gradients, the stars and the pixel art. The backgrounds keep moving, like the page's.
 
-```bash
-pip install git+https://github.com/Reubencfernandes/ai-recap.git
-ai-recap
-```
+- **Move:** ↑ ↓, Space, Page Up/Down or the mouse wheel
+- **Pick and open:** ← → picks a tool or an hour, Enter opens its details, Esc closes them
+- **Save the poster:** press `s` on the pixel-art card, or pick **Save poster** on the last card. It's saved as a PNG in your Downloads folder.
+- **Open the web page:** `w`
+- **Quit:** `q`
 
-The command takes the same options and saves the page to `.ai-recap/recap.html` in your home folder.
-
-To see what it looks like before running it on your own data:
-
-```bash
-python ai_recap.py --demo
-```
-
-### In the terminal
-
-```bash
-ai-recap --terminal           # or: python ai_recap.py --terminal
-```
-
-The same recap, drawn in your terminal with colored block pixels: every card, the tool, time and energy details, the gradients, the stars and the pixel art. The backgrounds keep moving, like the page's. It still saves the web page, and `w` opens it. Press `s` on the pixel-art card, or pick **Save poster** on the last card, to save the poster as a PNG in your Downloads folder. Move with ↑ ↓, Space, Page Up/Down or the mouse wheel; ← → picks a tool or an hour, Enter opens its details, Esc closes them, and `q` quits. The window needs to be at least 50 columns by 16 rows, and bigger windows get bigger type and art. Use a terminal with 24-bit color, such as Windows Terminal, iTerm2 or most Linux terminals; set `AI_RECAP_COLORS=256` for one without.
+The window needs to be at least 50 columns by 16 rows, and bigger windows get bigger type and art. Use a terminal with 24-bit color, such as Windows Terminal, iTerm2 or most Linux terminals; set `AI_RECAP_COLORS=256` for one without. If it isn't running in an interactive terminal (for example, when its output is piped), it opens the web page instead.
 
 ## What's inside
 
@@ -131,13 +144,15 @@ You can merge as many snapshots as you like. Each one becomes a device in the re
 ## Options
 
 ```
-python ai_recap.py [--year 2025 | --days 90 | --all]
-                   [--merge FILE ...] [--export FILE] [--device NAME]
-                   [--scan DIR ...] [--out recap.html] [--json stats.json]
-                   [--demo] [--no-open]
+ai-recap [--web] [--year 2025 | --days 90 | --all]
+         [--merge FILE ...] [--export FILE] [--device NAME]
+         [--scan DIR ...] [--out recap.html] [--json stats.json]
+         [--demo] [--no-open]
 ```
 
-The default period is the current calendar year.
+- `--web` opens the web page instead of the terminal recap. Add `--no-open` to only save it.
+- The default period is the current calendar year.
+- `python ai_recap.py` takes the same options.
 
 ## Privacy
 

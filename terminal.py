@@ -1,6 +1,6 @@
 """AI Recap in the terminal: the recap's cards, drawn with colored characters.
 
-`ai-recap --terminal` builds the stats and saves the web page as usual, then calls run() here.
+`ai-recap` (the default) builds the stats and saves the web page as usual, then calls run() here.
 Everything is drawn into a grid of character cells. Most of it is drawn in pixels: the ▀
 character splits a cell into a top and a bottom half (foreground color on top, background
 below), so a pixel is about square, and borders, glows, big type and the pixel art line up.

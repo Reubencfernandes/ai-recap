@@ -1700,8 +1700,9 @@ def main():
     g.add_argument("--all", action="store_true", help="everything on disk")
     ap.add_argument("--out", metavar="FILE", default=str(OUT_DIR / "recap.html"), help="where to save the page (default: %(default)s)")
     ap.add_argument("--json", help="also write the raw stats here")
-    ap.add_argument("--no-open", action="store_true", help="don't open the page when done")
-    ap.add_argument("--terminal", action="store_true", help="show the recap here in the terminal (the web page is still saved)")
+    ap.add_argument("--web", action="store_true", help="open the recap as a web page in your browser instead of the terminal")
+    ap.add_argument("--no-open", action="store_true", help="with --web: save the page without opening it")
+    ap.add_argument("--terminal", action="store_true", help=argparse.SUPPRESS)  # the default now; kept so old commands still work
     ap.add_argument("--export", metavar="FILE", help="save this computer's data as a snapshot to merge elsewhere, then exit")
     ap.add_argument("--merge", metavar="FILE", nargs="+", default=[], help="snapshots from other computers to include")
     ap.add_argument("--device", default=default_device_name(), help="name for this computer (default: its hostname)")
@@ -1722,7 +1723,8 @@ def main():
         label = str(y)
 
     # the terminal recap shows one line that updates as it goes, instead of the list of tools
-    quiet = args.terminal and not args.export and sys.stdin.isatty() and sys.stdout.isatty()
+    terminal = not args.web  # the recap shows in the terminal unless you ask for the web page
+    quiet = terminal and not args.export and sys.stdin.isatty() and sys.stdout.isatty()
     say = (lambda *a, **k: None) if quiet else print
     past = []  # tools with nothing in this period, kept for their all-time tokens
     if args.demo:
@@ -1789,9 +1791,9 @@ def main():
     if args.json:
         Path(args.json).write_text(json.dumps(stats, indent=2, ensure_ascii=False), encoding="utf-8")
     say(f"\nWrote {out.resolve()}")
-    if args.terminal:
+    if terminal:
         if load_terminal().run(stats, out.resolve()):
-            print("The same recap as a web page:", out.resolve().as_uri())
+            print("The same recap as a web page:", out.resolve().as_uri(), f"(or run `{command} --web`)")
             return
         print("The terminal recap needs an interactive terminal, so here's the web page instead.")
     if not args.no_open:
